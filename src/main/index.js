@@ -28,12 +28,13 @@ function createWindow() {
   const width = Math.min(1440, workArea.width - 64)
   const height = Math.min(900, workArea.height - 64)
 
+  const savedTheme = getSettings().theme
   mainWindow = new BrowserWindow({
     width,
     height,
     minWidth: Math.min(1024, width),
     minHeight: Math.min(680, height),
-    backgroundColor: '#F7F7F8',
+    backgroundColor: savedTheme === 'dark' ? '#2d353b' : '#f3f7f4',
     show: false,
     autoHideMenuBar: true,
     webPreferences: {

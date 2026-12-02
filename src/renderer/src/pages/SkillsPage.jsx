@@ -1,32 +1,44 @@
 import { useMemo } from 'react'
-import AgentGroups, { groupByAgent } from '../components/AgentGroups'
+import { agentTone, buildScopeDirectories, groupSkillDirs } from '../utils/directories'
 
 export default function SkillsPage({
   workspace,
+  scope,
   skills,
   visibleSkills,
   agents,
+  agentDirs,
+  activeDirKey,
+  onSelectDir,
   query,
   skipped,
-  collapsedKeys,
-  onToggle,
-  onToggleAll,
-  selected,
+  selectedName,
   onSelect,
-  onUninstall,
   onInstall,
   onRefresh,
   loading,
-  error,
-  busy
+  error
 }) {
-  const groups = useMemo(() => groupByAgent(visibleSkills), [visibleSkills])
-  const allCollapsed = groups.length > 0 && groups.every((group) => collapsedKeys.includes(group.agent))
   const scopeMissing = Boolean(workspace && !workspace.exists)
 
+  const directories = useMemo(
+    () => buildScopeDirectories(skills, scope, workspace, agentDirs),
+    [skills, scope, workspace, agentDirs]
+  )
+
+  const skillRows = useMemo(() => {
+    return visibleSkills
+      .map((skill) => ({
+        skill,
+        dirs: groupSkillDirs(skill, scope, workspace, agentDirs)
+      }))
+      .filter(({ dirs }) => !activeDirKey || dirs.some((dir) => dir.key === activeDirKey))
+      .sort((a, b) => a.skill.name.localeCompare(b.skill.name))
+  }, [visibleSkills, scope, workspace, agentDirs, activeDirKey])
+
   const subtitle = workspace
-    ? `${skills.length} 项技能 · ${agents.length} 个 Agent · 最近打开 ${formatTime(workspace.lastOpenedAt)}`
-    : `${skills.length} 项技能 · ${agents.length} 个 Agent`
+    ? `${skills.length} 项去重技能 · 分布于 ${directories.length} 个物理目录 · 最近打开 ${formatTime(workspace.lastOpenedAt)}`
+    : `${skills.length} 项去重技能 · 分布于 ${directories.length} 个物理目录`
 
   let body = null
   if (scopeMissing) {
@@ -48,46 +60,121 @@ export default function SkillsPage({
         </div>
       </>
     )
-  } else if (!loading && visibleSkills.length === 0) {
+  } else if (!loading && skills.length === 0) {
     body = (
       <div className="sections blank-mode">
         <div className="blank">
-          {query ? (
-            <>
-              <h2>没有匹配的技能</h2>
-              <p>换个关键词，或清空搜索框。</p>
-            </>
-          ) : (
-            <>
-              <div className="file-no">EMPTY · 0 项</div>
-              <h2>{workspace ? '这个档案夹还是空的' : '全局作用域下没有技能'}</h2>
-              <p>{workspace ? '安装技能后，会按 Agent 分组归入这个工作区。' : '可以用右上角安装技能，装到全局。'}</p>
-              <button className="btn primary" onClick={onInstall}>
-                安装技能
-              </button>
-            </>
-          )}
+          <div className="file-no">EMPTY · 0 项</div>
+          <h2>{workspace ? '这个工作区还没有技能' : '全局作用域下没有技能'}</h2>
+          <p>{workspace ? '安装技能后，会按物理目录与 Agent 展示在这里。' : '可以用右上角安装技能，装到全局。'}</p>
+          <button className="btn primary" onClick={onInstall}>
+            安装技能
+          </button>
         </div>
       </div>
     )
   } else {
     body = (
-      <div className="sections">
-        {error && <div className="error-text" style={{ paddingLeft: 0 }}>{error}</div>}
-        {loading && visibleSkills.length === 0 && <div className="empty">读取中…</div>}
-        {groups.length > 0 && (
-          <AgentGroups
-            groups={groups}
-            totalUnique={visibleSkills.length}
-            agents={agents}
-            collapsedKeys={collapsedKeys}
-            onToggle={onToggle}
-            selected={selected}
-            onSelect={onSelect}
-            onUninstall={onUninstall}
-          />
+      <>
+        {directories.length > 0 && (
+          <div className="dir-strip">
+            <button
+              className={`dcard ${!activeDirKey ? 'on' : ''}`}
+              onClick={() => onSelectDir('')}
+            >
+              <div className="dcard-top">
+                <span className="dcard-title">全部目录</span>
+                <span className="dcard-cnt">{skills.length} 项</span>
+              </div>
+              <div className="dcard-agents">
+                {directories.length} 个物理目录 · {agents.length} 个 Agent
+              </div>
+            </button>
+
+            {directories.map((dir) => (
+              <button
+                key={dir.key}
+                className={`dcard tone-${dir.tone} ${activeDirKey === dir.key ? 'on' : ''}`}
+                onClick={() => onSelectDir(activeDirKey === dir.key ? '' : dir.key)}
+                title={dir.baseDir || dir.label}
+              >
+                <div className="dcard-top">
+                  <span className="dcard-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <span className="swatch" />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{dir.label}</span>
+                  </span>
+                  <span className="dcard-cnt">{dir.count} 项</span>
+                </div>
+                <div className="dcard-agents">
+                  {dir.isShared && <span className="dcard-badge">共享</span>}
+                  {dir.agents.join(' · ')}
+                </div>
+              </button>
+            ))}
+          </div>
         )}
-      </div>
+
+        <div className="list-wrap">
+          {error && <div className="error-text" style={{ paddingLeft: 0 }}>{error}</div>}
+          {loading && skillRows.length === 0 && <div className="empty">读取中…</div>}
+          {!loading && skillRows.length === 0 && (
+            <div className="empty">
+              {query ? '没有匹配的技能，换个关键词或清空搜索框。' : '当前筛选目录下没有技能。'}
+            </div>
+          )}
+
+          {skillRows.length > 0 && (
+            <>
+              <div className="list-header">
+                <span>技能 / 来源</span>
+                <span>对应 Agent</span>
+                <span>更新源</span>
+              </div>
+              {skillRows.map(({ skill, dirs }) => {
+                const active = selectedName === skill.name
+                const missing = !skill.path
+                const tracked = skill.status === 'tracked'
+                const agentEntries = dirs.flatMap((dir) =>
+                  dir.agents.map((name) => ({
+                    name,
+                    tone: agentTone(name),
+                    title: `${dir.label}${dir.isShared ? '（共享目录）' : ''}\n${dir.skillPath || ''}`
+                  }))
+                )
+                return (
+                  <button
+                    key={`${skill.name}-${skill.path || 'missing'}`}
+                    className={`srow ${active ? 'sel' : ''}`}
+                    onClick={() => onSelect(skill)}
+                  >
+                    <div className="srow-info">
+                      <span className="srow-name">{skill.name}</span>
+                      <span className="srow-src">{skill.source || '本地导入（无仓库来源）'}</span>
+                    </div>
+
+                    <div className="dir-tags">
+                      {agentEntries.map((item) => (
+                        <span
+                          key={item.name}
+                          className={`agent-badge tone-${item.tone}`}
+                          title={item.title}
+                        >
+                          <span className="agent-dot" />
+                          <span>{item.name}</span>
+                        </span>
+                      ))}
+                    </div>
+
+                    <span className={`status-dot ${missing ? 'missing' : tracked ? '' : 'local'}`}>
+                      {missing ? '缺失' : tracked ? '可更新' : '未跟踪'}
+                    </span>
+                  </button>
+                )
+              })}
+            </>
+          )}
+        </div>
+      </>
     )
   }
 
@@ -97,14 +184,14 @@ export default function SkillsPage({
         <h1>{workspace ? workspace.name : '全局技能'}</h1>
         <span className="sub">{subtitle}</span>
         <span className="grow" />
-        {groups.length > 1 && (
-          <button className="head-link" onClick={onToggleAll}>
-            {allCollapsed ? '展开全部 Agent' : '折叠全部 Agent'}
+        {activeDirKey && (
+          <button className="link-btn" onClick={() => onSelectDir('')}>
+            查看全部目录
           </button>
         )}
       </div>
       {skipped > 0 && (
-        <div className="hint" style={{ padding: '8px 24px 0' }}>
+        <div className="hint" style={{ padding: '8px 22px 0' }}>
           另有 {skipped} 个技能目录缺少 SKILL.md 的 name / description，已被 CLI 跳过
         </div>
       )}

@@ -2,17 +2,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SkillsPage from './pages/SkillsPage'
 import Install from './pages/Install'
 import SettingsPage from './pages/SettingsPage'
-import LogBar from './components/LogBar'
 import ScopeTree from './components/ScopeTree'
-import DetailCard, { skillAgentPath } from './components/DetailCard'
+import DetailCard from './components/DetailCard'
 import SkillPreview from './components/SkillPreview'
 import ConfirmDialog from './components/ConfirmDialog'
 import Toast from './components/Toast'
-import { groupByAgent } from './components/AgentGroups'
+import { groupSkillDirs } from './utils/directories'
 
 // IPC 抛出的错误会被 Electron 包一层前缀，展示时去掉
 function cleanErrorMessage(message) {
   return String(message || '').replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '')
+}
+
+function readStoredWidth(key, fallback, min, max) {
+  try {
+    const val = Number(localStorage.getItem(key))
+    if (Number.isFinite(val) && val >= min && val <= max) return val
+  } catch {
+    /* ignore */
+  }
+  return fallback
 }
 
 export default function App() {
@@ -20,49 +29,58 @@ export default function App() {
   const [settings, setSettings] = useState({ theme: 'light', activeScope: 'global' })
   const [workspaces, setWorkspaces] = useState([])
   const [agentDirs, setAgentDirs] = useState([])
+  const [allAgents, setAllAgents] = useState([])
   const [activeScope, setActiveScope] = useState('global')
+  const [activeDirKey, setActiveDirKey] = useState('')
   const [cache, setCache] = useState({})
   const [skippedMap, setSkippedMap] = useState({})
   const [scopeErrors, setScopeErrors] = useState({})
   const [loading, setLoading] = useState('')
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState({ name: '', agent: '' })
-  const [collapsed, setCollapsed] = useState([])
+  const [selectedName, setSelectedName] = useState('')
   const [preview, setPreview] = useState(null)
   const [dialog, setDialog] = useState(null)
   const [toast, setToast] = useState('')
-  const [logs, setLogs] = useState([])
-  const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [updateInfo, setUpdateInfo] = useState(null)
+
+  const [leftWidth, setLeftWidth] = useState(() => readStoredWidth('skills_left_w', 240, 180, 380))
+  const [rightWidth, setRightWidth] = useState(() => readStoredWidth('skills_right_w', 348, 280, 480))
+  const [draggingSide, setDraggingSide] = useState('')
 
   const workspacesRef = useRef(workspaces)
   const toastTimer = useRef(null)
   workspacesRef.current = workspaces
 
   const activeWorkspace = workspaces.find((item) => item.id === activeScope) || null
+  const currentScopeType = activeScope === 'global' ? 'global' : 'project'
   const skills = cache[activeScope] || []
-  // 作用域里的 Agent 以技能清单为准：多个 Agent 共用同一目录时不会被重复计入
+
   const scopeAgents = useMemo(
     () => [...new Set(skills.flatMap((skill) => skill.agents || []))].sort((a, b) => a.localeCompare(b)),
     [skills]
   )
+
   const visibleSkills = useMemo(() => {
     const keyword = query.trim().toLowerCase()
-    return keyword ? skills.filter((skill) => skill.name.toLowerCase().includes(keyword)) : skills
+    if (!keyword) return skills
+    return skills.filter(
+      (skill) =>
+        skill.name.toLowerCase().includes(keyword) ||
+        String(skill.source || '')
+          .toLowerCase()
+          .includes(keyword)
+    )
   }, [skills, query])
-  // 默认选中第一个分组里的第一条，保证列表顶部有可见的选中态
-  const defaultSkill = useMemo(() => groupByAgent(skills)[0]?.skills[0] || skills[0] || null, [skills])
-  const selectedSkill = skills.find((skill) => skill.name === selected.name) || defaultSkill
-  const selectedAgent =
-    (selected.name ? selected.agent : '') || selectedSkill?.agents?.[0] || scopeAgents[0] || ''
-  const collapsedKeys = query.trim()
-    ? []
-    : collapsed
-        .filter((key) => key.startsWith(`${activeScope}|`))
-        .map((key) => key.slice(activeScope.length + 1))
+
+  const defaultSkill = useMemo(() => {
+    const sorted = [...skills].sort((a, b) => a.name.localeCompare(b.name))
+    return sorted[0] || null
+  }, [skills])
+
+  const selectedSkill = skills.find((skill) => skill.name === selectedName) || defaultSkill
+
   const counts = useMemo(() => {
     const map = { global: cache.global?.length }
     for (const item of workspaces) if (cache[item.id]) map[item.id] = cache[item.id].length
@@ -72,7 +90,7 @@ export default function App() {
   const showToast = useCallback((text) => {
     setToast(text)
     clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(''), 2400)
+    toastTimer.current = setTimeout(() => setToast(''), 2600)
   }, [])
 
   const loadScope = useCallback(async (scopeId, workspaceOverride) => {
@@ -106,19 +124,21 @@ export default function App() {
     return list
   }, [])
 
-  // 启动：读设置、工作区、Agent 目录，再加载当前作用域
+  // 启动：读设置、工作区、Agent 目录与本机检测结果，再加载当前作用域
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const [saved, list, dirs] = await Promise.all([
+      const [saved, list, dirs, agents] = await Promise.all([
         window.api.getSettings(),
         window.api.listWorkspaces(),
-        window.api.listAgentDirs()
+        window.api.listAgentDirs(),
+        window.api.listAgents()
       ])
       if (!alive) return
       setSettings(saved)
       setWorkspaces(list)
       setAgentDirs(dirs)
+      setAllAgents(agents)
       const scope =
         saved.activeScope === 'global' || list.some((item) => item.id === saved.activeScope)
           ? saved.activeScope
@@ -145,33 +165,73 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const off = window.api.onJobLog(({ stream, line }) => {
-      setLogs((prev) => [...prev, { stream, line }])
-    })
-    return off
-  }, [])
-
-  useEffect(() => {
     document.documentElement.dataset.theme = settings.theme === 'dark' ? 'dark' : 'light'
   }, [settings.theme])
 
+  // 左右栏拖拽调整宽度
+  const startResize = useCallback(
+    (side) => (event) => {
+      event.preventDefault()
+      const startX = event.clientX
+      const initial = side === 'left' ? leftWidth : rightWidth
+      setDraggingSide(side)
+      document.body.classList.add('resizing')
+
+      const onMove = (moveEvent) => {
+        const delta = moveEvent.clientX - startX
+        if (side === 'left') {
+          const next = Math.min(380, Math.max(180, initial + delta))
+          setLeftWidth(next)
+          try {
+            localStorage.setItem('skills_left_w', String(next))
+          } catch {
+            /* ignore */
+          }
+        } else {
+          const next = Math.min(480, Math.max(280, initial - delta))
+          setRightWidth(next)
+          try {
+            localStorage.setItem('skills_right_w', String(next))
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+
+      const onUp = () => {
+        setDraggingSide('')
+        document.body.classList.remove('resizing')
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+      }
+
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+    },
+    [leftWidth, rightWidth]
+  )
+
   const runJob = useCallback(
-    async (executor, { successMessage } = {}) => {
-      setLogs([])
-      setExpanded(true)
+    async (executor, { successMessage, refreshScopeId } = {}) => {
       setBusy(true)
       setError('')
-      setNotice('')
       try {
         const result = await executor()
         if (result && typeof result.code === 'number' && result.code !== 0) {
-          setError(`命令退出码 ${result.code}，请查看下方日志`)
+          const tail = String(result.output || '')
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .slice(-2)
+            .join(' · ')
+          setError(tail || `命令执行失败（退出码 ${result.code}）`)
         } else {
-          if (successMessage) {
-            setNotice(successMessage)
-            showToast(successMessage)
+          if (successMessage) showToast(successMessage)
+          const targetId = refreshScopeId || activeScope
+          await loadScope(targetId)
+          if (refreshScopeId && refreshScopeId !== activeScope) {
+            await refreshWorkspaces()
           }
-          await loadScope(activeScope)
         }
         return result
       } catch (err) {
@@ -181,14 +241,15 @@ export default function App() {
         setBusy(false)
       }
     },
-    [activeScope, loadScope, showToast]
+    [activeScope, loadScope, refreshWorkspaces, showToast]
   )
 
   const selectScope = useCallback(
     (scopeId) => {
       setActiveScope(scopeId)
+      setActiveDirKey('')
       setQuery('')
-      setSelected({ name: '', agent: '' })
+      setSelectedName('')
       window.api.saveSettings({ activeScope: scopeId }).catch(() => {})
       if (scopeId !== 'global') {
         window.api
@@ -208,7 +269,8 @@ export default function App() {
       const { workspace, created } = await window.api.addWorkspace({ path: dir })
       const list = await refreshWorkspaces()
       setActiveScope(workspace.id)
-      setSelected({ name: '', agent: '' })
+      setActiveDirKey('')
+      setSelectedName('')
       await window.api.saveSettings({ activeScope: workspace.id })
       if (!list.some((item) => item.id === workspace.id)) {
         await loadScope('global')
@@ -220,6 +282,21 @@ export default function App() {
       setError(cleanErrorMessage(err.message))
     }
   }, [loadScope, refreshWorkspaces, showToast])
+
+  // 在右侧复制面板中临时选择新项目目录，不切换当前浏览作用域
+  const addWorkspaceForCopy = useCallback(async () => {
+    try {
+      const dir = await window.api.pickDirectory({ title: '选择要复制到的项目目录' })
+      if (!dir) return null
+      const { workspace, created } = await window.api.addWorkspace({ path: dir })
+      await refreshWorkspaces()
+      showToast(created ? `已记录工作区 ${workspace.name}` : `已选择工作区 ${workspace.name}`)
+      return workspace
+    } catch (err) {
+      setError(cleanErrorMessage(err.message))
+      return null
+    }
+  }, [refreshWorkspaces, showToast])
 
   const requestRemoveWorkspace = useCallback((workspace) => {
     setDialog({
@@ -235,73 +312,63 @@ export default function App() {
   const requestUninstall = useCallback(
     (skill) => {
       if (!skill || !skill.path) return
-      const rows = (skill.agents || []).map((agent) => ({
-        label: agent,
-        path: skillAgentPath(skill, agent, activeScope === 'global' ? 'global' : 'project', activeWorkspace, agentDirs)
+      const dirs = groupSkillDirs(skill, currentScopeType, activeWorkspace, agentDirs)
+      const rows = dirs.map((dir) => ({
+        label: dir.agents.join('、'),
+        path: dir.skillPath || dir.label
       }))
       setDialog({
         action: 'uninstall',
         skill,
-        title: `卸载 ${skill.name}`,
-        sub: `${activeWorkspace ? `工作区 ${activeWorkspace.name}` : '全局作用域'} · 只影响这一个技能`,
+        title: `全部卸载 ${skill.name}`,
+        sub: `${activeWorkspace ? `工作区 ${activeWorkspace.name}` : '全局作用域'} · 共 ${rows.length} 处目录`,
         rows,
         warning: `将删除以上 ${rows.length} 处目录；${
           activeWorkspace ? '全局作用域与其他工作区' : '各工作区'
         }里的同名技能不受影响。`,
-        confirmText: '卸载',
+        confirmText: '全部卸载',
         danger: true
       })
     },
-    [activeScope, activeWorkspace, agentDirs]
+    [currentScopeType, activeWorkspace, agentDirs]
   )
 
-  const requestUninstallAgent = useCallback(
-    (skill, agentName) => {
-      if (!skill || !agentName) return
-      const scope = activeScope === 'global' ? 'global' : 'project'
-      const rows = (skill.agents || []).map((name) => ({
-        name,
-        id: agentDirs.find((item) => item.displayName === name)?.id || '',
-        path: skillAgentPath(skill, name, scope, activeWorkspace, agentDirs)
-      }))
-      const target = rows.find((row) => row.name === agentName)
-      if (!target || !target.id) return
-      const shared = rows.filter((row) => row.path.toLowerCase() === target.path.toLowerCase())
-      const names = shared.map((row) => row.name)
+  const requestUninstallDir = useCallback(
+    (skill, dir) => {
+      if (!skill || !dir || dir.agentIds.length === 0) return
       setDialog({
-        action: 'uninstallAgent',
+        action: 'uninstallDir',
         skill,
-        agent: { name: names.join('、'), ids: shared.map((row) => row.id) },
-        title: `从 ${names.join('、')} 移除 ${skill.name}`,
+        dir,
+        title: `从 ${dir.label} 移除 ${skill.name}`,
         sub: `${activeWorkspace ? `工作区 ${activeWorkspace.name}` : '全局作用域'} · ${
-          shared.length > 1 ? '这些 Agent 共用同一目录' : '只影响这一个 Agent'
+          dir.isShared ? `共享目录（${dir.agents.join('、')}）` : dir.agents[0]
         }`,
-        rows: shared.map((row) => ({ label: row.name, path: row.path })),
-        warning:
-          shared.length > 1
-            ? '这几个 Agent 指向同一个目录，移除会一起生效；其他目录里的同名技能不受影响。'
-            : '只删除这个 Agent 目录下的副本；其他 Agent 里的同名技能不受影响。',
+        rows: [{ label: dir.agents.join('、'), path: dir.skillPath || dir.label }],
+        warning: dir.isShared
+          ? '这几个 Agent 共用同一个物理目录，移除会同步生效；其他目录里的同名技能不受影响。'
+          : '只删除这个目录下的副本；其他目录里的同名技能不受影响。',
         confirmText: '移除',
         danger: true
       })
     },
-    [activeScope, activeWorkspace, agentDirs]
+    [activeWorkspace]
   )
 
   const confirmDialog = useCallback(async () => {
     const current = dialog
     if (!current) return
     setDialog(null)
-    if (current.action === 'uninstallAgent') {
+    if (current.action === 'uninstallDir') {
       await runJob(
         () =>
           window.api.removeSkills({
             names: [current.skill.name],
-            agents: current.agent.ids,
+            agents: current.dir.agentIds,
             scope: activeWorkspace ? 'project' : 'global',
             workspacePath: activeWorkspace?.path
           }),
-        { successMessage: `已从 ${current.agent.name} 移除 ${current.skill.name}` }
+        { successMessage: `已从 ${current.dir.label} 移除 ${current.skill.name}` }
       )
       return
     }
@@ -323,7 +390,8 @@ export default function App() {
         setWorkspaces(list)
         if (activeScope === current.workspace.id) {
           setActiveScope('global')
-          setSelected({ name: '', agent: '' })
+          setActiveDirKey('')
+          setSelectedName('')
           loadScope('global')
         }
         showToast('已从列表移除')
@@ -349,48 +417,48 @@ export default function App() {
     [activeWorkspace, runJob]
   )
 
-  const openPreview = useCallback(
-    async (skill, agentName) => {
-      if (!skill) return
-      const scope = activeScope === 'global' ? 'global' : 'project'
-      const target = agentName || skill.agents?.[0] || ''
-      const known = target && agentDirs.some((item) => item.displayName === target)
-      const filePath = known
-        ? skillAgentPath(skill, target, scope, activeWorkspace, agentDirs)
-        : skill.path
-      if (!filePath) return
-      const viewSkill = { ...skill, path: filePath }
-      setPreview({ skill: viewSkill, agent: target, loading: true, data: null, error: '' })
-      try {
-        const data = await window.api.skillDetail({ path: filePath })
-        setPreview({ skill: viewSkill, agent: target, loading: false, data, error: '' })
-      } catch (err) {
-        setPreview({ skill: viewSkill, agent: target, loading: false, data: null, error: cleanErrorMessage(err.message) })
-      }
-    },
-    [activeScope, activeWorkspace, agentDirs]
-  )
-
-  const toggleAgent = useCallback(
-    (agent) => {
-      const key = `${activeScope}|${agent}`
-      setCollapsed((prev) =>
-        prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+  // 方式 2：按原仓库来源复制到其他项目或 Agent
+  const handleCopyInstall = useCallback(
+    async ({ skill, targetScope, targetWorkspace, agents }) => {
+      if (!skill || !skill.source) return
+      const isTargetGlobal = targetScope === 'global'
+      const targetLabel = isTargetGlobal ? '全局' : targetWorkspace?.name || '目标工作区'
+      await runJob(
+        () =>
+          window.api.installSkills({
+            source: skill.source,
+            skills: [skill.name],
+            agents,
+            scope: isTargetGlobal ? 'global' : 'project',
+            workspacePath: isTargetGlobal ? undefined : targetWorkspace?.path
+          }),
+        {
+          successMessage: `已将 ${skill.name} 复制安装到 ${targetLabel}`,
+          refreshScopeId: targetScope
+        }
       )
     },
-    [activeScope]
+    [runJob]
   )
 
-  const toggleAll = useCallback(() => {
-    const groups = [...new Set(visibleSkills.flatMap((skill) => skill.agents || []))]
-    const keys = groups.map((agent) => `${activeScope}|${agent}`)
-    const allCollapsed = keys.length > 0 && keys.every((key) => collapsed.includes(key))
-    setCollapsed((prev) =>
-      allCollapsed
-        ? prev.filter((key) => !keys.includes(key))
-        : [...new Set([...prev, ...keys])]
-    )
-  }, [activeScope, collapsed, visibleSkills])
+  const openPreview = useCallback(async (skill, preferredPath) => {
+    if (!skill) return
+    const filePath = preferredPath || skill.path
+    if (!filePath) return
+    const viewSkill = { ...skill, path: filePath }
+    setPreview({ skill: viewSkill, loading: true, data: null, error: '' })
+    try {
+      const data = await window.api.skillDetail({ path: filePath })
+      setPreview({ skill: viewSkill, loading: false, data, error: '' })
+    } catch (err) {
+      setPreview({
+        skill: viewSkill,
+        loading: false,
+        data: null,
+        error: cleanErrorMessage(err.message)
+      })
+    }
+  }, [])
 
   const toggleTheme = useCallback(async () => {
     const next = await window.api.saveSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
@@ -418,7 +486,7 @@ export default function App() {
           {page === 'skills' && (
             <div className="search">
               <input
-                placeholder="按技能名检索"
+                placeholder="按技能名或来源检索"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 autoComplete="off"
@@ -455,24 +523,38 @@ export default function App() {
         </div>
       </header>
 
-      {updateInfo && (
-        <div className="update-bar">
-          <span>
-            发现新版本 v{updateInfo.latest}
-            {updateInfo.current ? `（当前 v${updateInfo.current}）` : ''}
-          </span>
-          <div className="inline">
-            <button className="btn primary" onClick={() => window.api.openExternal(updateInfo.url)}>
-              前往下载
-            </button>
-            <button className="btn ghost" onClick={() => setUpdateInfo(null)}>
-              忽略
+      <div className="banner-stack">
+        {updateInfo && (
+          <div className="update-bar">
+            <span>
+              发现新版本 v{updateInfo.latest}
+              {updateInfo.current ? `（当前 v${updateInfo.current}）` : ''}
+            </span>
+            <div className="inline">
+              <button className="btn primary" onClick={() => window.api.openExternal(updateInfo.url)}>
+                前往下载
+              </button>
+              <button className="btn ghost" onClick={() => setUpdateInfo(null)}>
+                忽略
+              </button>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="error-bar">
+            <span>{error}</span>
+            <button className="btn ghost" onClick={() => setError('')}>
+              关闭
             </button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      <div className="shell">
+      <div
+        className={`shell ${page === 'skills' ? '' : 'wide'}`}
+        style={{ '--left-w': `${leftWidth}px`, '--right-w': `${rightWidth}px` }}
+      >
         <ScopeTree
           workspaces={workspaces}
           activeScope={activeScope}
@@ -482,39 +564,55 @@ export default function App() {
           onRemove={requestRemoveWorkspace}
         />
 
+        <div
+          className={`resizer ${draggingSide === 'left' ? 'dragging' : ''}`}
+          onMouseDown={startResize('left')}
+          title="拖拽调整左侧宽度"
+        />
+
         {page === 'skills' ? (
           <>
             <SkillsPage
               workspace={activeWorkspace}
+              scope={currentScopeType}
               skills={skills}
               visibleSkills={visibleSkills}
               agents={scopeAgents}
+              agentDirs={agentDirs}
+              activeDirKey={activeDirKey}
+              onSelectDir={setActiveDirKey}
               query={query}
               skipped={skippedMap[activeScope] || 0}
-              collapsedKeys={collapsedKeys}
-              onToggle={toggleAgent}
-              onToggleAll={toggleAll}
-              selected={{ name: selectedSkill?.name || '', agent: selectedAgent }}
-              onSelect={(skill, agent) => setSelected({ name: skill.name, agent })}
-              onUninstall={requestUninstallAgent}
+              selectedName={selectedSkill?.name || ''}
+              onSelect={(skill) => setSelectedName(skill.name)}
               onInstall={() => setPage('install')}
               onRefresh={() => loadScope(activeScope)}
               loading={loading === activeScope}
               error={scopeErrors[activeScope] || ''}
-              busy={busy}
             />
+
+            <div
+              className={`resizer ${draggingSide === 'right' ? 'dragging' : ''}`}
+              onMouseDown={startResize('right')}
+              title="拖拽调整右侧宽度"
+            />
+
             <DetailCard
               skill={selectedSkill}
-              agent={selectedAgent}
-              scope={activeScope === 'global' ? 'global' : 'project'}
+              scope={currentScopeType}
               workspace={activeWorkspace}
+              workspaces={workspaces}
               agentDirs={agentDirs}
+              allAgents={allAgents}
               busy={busy}
               onPreview={openPreview}
               onUpdate={handleUpdate}
               onUninstall={requestUninstall}
+              onUninstallDir={requestUninstallDir}
               onOpen={(path) => path && window.api.openPath(path)}
               onRemoveWorkspace={requestRemoveWorkspace}
+              onCopyInstall={handleCopyInstall}
+              onAddWorkspaceForCopy={addWorkspaceForCopy}
             />
           </>
         ) : (
@@ -536,15 +634,6 @@ export default function App() {
           </section>
         )}
       </div>
-
-      <LogBar
-        logs={logs}
-        expanded={expanded}
-        setExpanded={setExpanded}
-        busy={busy}
-        notice={notice}
-        error={error}
-      />
 
       <SkillPreview
         state={preview}

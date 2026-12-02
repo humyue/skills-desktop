@@ -22,7 +22,7 @@ export default function Install({
   busy,
   onDone
 }) {
-  const [tab, setTab] = useState('repo')
+  const [tab, setTab] = useState('search')
   const [source, setSource] = useState('')
   const [preview, setPreview] = useState(null)
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -157,11 +157,11 @@ export default function Install({
     <div className="split">
       <div className="pane bordered">
         <div className="tabs">
-          <button className={`tab ${tab === 'repo' ? 'active' : ''}`} onClick={() => setTab('repo')}>
-            GitHub 仓库
-          </button>
           <button className={`tab ${tab === 'search' ? 'active' : ''}`} onClick={() => setTab('search')}>
             搜索 skills.sh
+          </button>
+          <button className={`tab ${tab === 'repo' ? 'active' : ''}`} onClick={() => setTab('repo')}>
+            GitHub 仓库
           </button>
         </div>
 

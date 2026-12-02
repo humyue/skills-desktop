@@ -138,13 +138,15 @@ export function listAgents() {
   })
 }
 
-// 每个 Agent 的全局目录与项目内相对目录，用于拼出某个技能的真实落盘路径
+// 每个 Agent 的全局目录与项目内相对目录，用于拼出某个技能的真实落盘路径与目录短名
 export function listAgentDirs() {
   return TABLE.map(([id, displayName, projectPath, globalPath]) => ({
     id,
     displayName,
     projectDir: String(projectPath || '').replace(/\//g, '\\').replace(/\\+$/, ''),
-    globalDir: expandHome(globalPath || '').replace(/[\\/]+$/, '')
+    globalDir: expandHome(globalPath || '').replace(/[\\/]+$/, ''),
+    projectLabel: trimSlash(projectPath),
+    globalLabel: trimSlash(globalPath)
   }))
 }
 
