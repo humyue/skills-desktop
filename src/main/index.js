@@ -87,7 +87,10 @@ function registerIpc() {
     for (const row of result.rows) {
       if (!row) continue
       if (row.path) allowedPaths.add(row.path)
-      // 同一技能装在多个 Agent 下时，各 Agent 的目录也要允许预览
+      // 同一技能装在多个物理目录下时，各真实目录都要允许预览
+      for (const dir of row.realDirs || []) {
+        if (dir?.skillPath) allowedPaths.add(dir.skillPath)
+      }
       for (const name of row.agents || []) {
         const agent = agentDirs.find((item) => item.displayName === name)
         if (!agent) continue

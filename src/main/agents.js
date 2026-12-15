@@ -40,7 +40,7 @@ const TABLE = [
   ['forgecode', 'ForgeCode', '.forge/skills/', '~/.forge/skills/'],
   ['gemini-cli', 'Gemini CLI', '.agents/skills/', '~/.gemini/skills/'],
   ['github-copilot', 'GitHub Copilot', '.agents/skills/', '~/.copilot/skills/'],
-  ['goose', 'Goose', '.goose/skills/', '~/.config/goose/skills/'],
+  ['goose', 'Goose', '.agents/skills/', '~/.config/goose/skills/'],
   ['grok', 'Grok Build', '.grok/skills/', '~/.grok/skills/'],
   ['hermes-agent', 'Hermes Agent', '.hermes/skills/', '~/.hermes/skills/'],
   ['inference-sh', 'inference.sh', '.inferencesh/skills/', '~/.inferencesh/skills/'],
@@ -76,7 +76,7 @@ const TABLE = [
   ['trae-cn', 'Trae CN', '.trae/skills/', '~/.trae-cn/skills/'],
   ['windsurf', 'Windsurf', '.windsurf/skills/', '~/.codeium/windsurf/skills/'],
   ['zcode', 'ZCode', '.zcode/skills/', '~/.zcode/skills/'],
-  ['zencoder', 'Zencoder', '.zencoder/skills/', '~/.zencoder/skills/'],
+  ['zencoder', 'Zencoder', '.agents/skills/', '~/.agents/skills/'],
   ['zenflow', 'Zenflow', '.zencoder/skills/', '~/.zencoder/skills/'],
   ['neovate', 'Neovate', '.neovate/skills/', '~/.neovate/skills/'],
   ['pochi', 'Pochi', '.pochi/skills/', '~/.pochi/skills/'],
@@ -105,7 +105,8 @@ const DETECT_DIRS = {
   fx: '~/.fx',
   'sarvam-code': '~/.sarvam',
   amp: '~/.amp',
-  replit: '~/.replit'
+  replit: '~/.replit',
+  zencoder: '~/.zencoder'
 }
 
 const SHARED_SKILL_DIRS = ['~/.agents/skills', '~/.config/agents/skills']

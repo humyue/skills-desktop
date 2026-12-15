@@ -94,9 +94,19 @@ export function skillAgentPath(skill, agentName, scope, workspace, agentDirs) {
   return joinPath(meta.baseDir, skill.name)
 }
 
-// 把单个技能装入的多个 Agent 按物理目录聚合
+// 把单个技能装入的多个 Agent 按物理目录聚合（优先采用主进程按磁盘校验过的 realDirs）
 export function groupSkillDirs(skill, scope, workspace, agentDirs) {
   if (!skill) return []
+  if (Array.isArray(skill.realDirs) && skill.realDirs.length > 0) {
+    return skill.realDirs
+      .map((entry) => ({
+        ...entry,
+        tone: dirTone(entry.label),
+        isShared: (entry.agents || []).length > 1
+      }))
+      .sort((a, b) => Number(b.isShared) - Number(a.isShared) || a.label.localeCompare(b.label))
+  }
+
   const agents = skill.agents && skill.agents.length > 0 ? skill.agents : []
   const map = new Map()
 

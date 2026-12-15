@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { parse as parseYaml } from 'yaml'
 import { listAgentDirs } from './agents.js'
@@ -22,6 +22,91 @@ function parseJsonArray(output) {
   return []
 }
 
+function formatDirLabel(baseDir, global, workspacePath) {
+  if (!baseDir) return '未知目录'
+  const cleanBase = baseDir.replace(/[\\/]+$/, '')
+  if (global) {
+    const home = homedir().replace(/[\\/]+$/, '')
+    if (cleanBase.toLowerCase().startsWith(home.toLowerCase())) {
+      const rest = cleanBase.slice(home.length).replace(/\\/g, '/')
+      return `~${rest}`
+    }
+  } else if (workspacePath) {
+    const root = workspacePath.replace(/[\\/]+$/, '')
+    if (cleanBase.toLowerCase().startsWith(root.toLowerCase())) {
+      const rest = cleanBase.slice(root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/')
+      return rest || '.'
+    }
+  }
+  return cleanBase.replace(/\\/g, '/')
+}
+
+// 依据磁盘真实存在性归组每个技能的落盘目录：
+// 通用规范 Agent（如全局下的 Gemini CLI）在自身目录不存在时实际读取的是规范共享池（row.path，如 ~/.agents/skills），
+// 直接归入 row.path 对应的物理目录，避免前端凭空拼出不存在的幽灵目录。
+function resolveSkillRealDirs(row, { global, workspacePath, agentDirs }) {
+  const agents = Array.isArray(row?.agents) ? row.agents : []
+  const map = new Map()
+  const canonicalExists = Boolean(row?.path) && existsSync(row.path)
+  const canonicalBase = row?.path ? dirname(row.path) : ''
+  const canonicalLabel = formatDirLabel(canonicalBase, global, workspacePath)
+
+  const addEntry = ({ baseDir, label, skillPath, agentName, agentId }) => {
+    const key = (baseDir || label || agentName || 'unknown').toLowerCase()
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        label,
+        baseDir,
+        skillPath,
+        agents: [],
+        agentIds: []
+      })
+    }
+    const entry = map.get(key)
+    if (agentName && !entry.agents.includes(agentName)) entry.agents.push(agentName)
+    if (agentId && !entry.agentIds.includes(agentId)) entry.agentIds.push(agentId)
+  }
+
+  for (const agentName of agents) {
+    const agent = agentDirs.find((item) => item.displayName === agentName)
+    const expectedSkillPath = agent ? agentSkillDir(agent, global, workspacePath, row.name) : ''
+    const expectedExists = Boolean(expectedSkillPath) && existsSync(expectedSkillPath)
+
+    if (expectedExists) {
+      const baseDir = dirname(expectedSkillPath)
+      const label = (global ? agent.globalLabel : agent.projectLabel) || formatDirLabel(baseDir, global, workspacePath)
+      addEntry({
+        baseDir,
+        label,
+        skillPath: expectedSkillPath,
+        agentName,
+        agentId: agent.id
+      })
+    } else if (canonicalExists) {
+      addEntry({
+        baseDir: canonicalBase,
+        label: canonicalLabel,
+        skillPath: row.path,
+        agentName,
+        agentId: agent?.id || ''
+      })
+    } else if (expectedSkillPath) {
+      const baseDir = dirname(expectedSkillPath)
+      const label = (global ? agent.globalLabel : agent.projectLabel) || formatDirLabel(baseDir, global, workspacePath)
+      addEntry({
+        baseDir,
+        label,
+        skillPath: expectedSkillPath,
+        agentName,
+        agentId: agent.id
+      })
+    }
+  }
+
+  return [...map.values()]
+}
+
 export async function listSkills({ scope = 'global', workspacePath, cliPath }) {
   const global = scope === 'global'
   if (!global && !workspacePath) throw new Error('请先选择工作区')
@@ -31,7 +116,11 @@ export async function listSkills({ scope = 'global', workspacePath, cliPath }) {
   if (global) args.push('-g')
   const { code, output } = await runCli(cliPath, args, { cwd })
   if (code !== 0) throw new Error(output || 'skills ls 执行失败')
-  const rows = parseJsonArray(output)
+  const agentDirs = listAgentDirs()
+  const rows = parseJsonArray(output).map((row) => ({
+    ...row,
+    realDirs: resolveSkillRealDirs(row, { global, workspacePath, agentDirs })
+  }))
   const skipped = (stripAnsi(output).match(/\[SKILLS_SKILL_SKIPPED\]/g) || []).length
   return { rows, skipped }
 }

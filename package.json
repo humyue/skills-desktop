@@ -1,6 +1,6 @@
 {
   "name": "skills-desktop",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "Visual desktop client for the skills CLI",
   "author": "humingyue",
@@ -37,7 +37,7 @@
   "dependencies": {
     "dompurify": "^3.2.4",
     "marked": "^15.0.7",
-    "skills": "^1.8.1",
+    "skills": "^1.11.0",
     "yaml": "^2.8.3"
   },
   "devDependencies": {
