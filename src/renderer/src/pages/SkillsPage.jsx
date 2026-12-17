@@ -1,11 +1,11 @@
 import { useMemo } from 'react'
-import { agentTone, buildScopeDirectories, groupSkillDirs } from '../utils/directories'
+import { agentTone, buildScopeDirectories } from '../utils/directories'
 
 export default function SkillsPage({
   workspace,
   scope,
   skills,
-  visibleSkills,
+  skillRows,
   agents,
   agentDirs,
   activeDirKey,
@@ -25,16 +25,6 @@ export default function SkillsPage({
     () => buildScopeDirectories(skills, scope, workspace, agentDirs),
     [skills, scope, workspace, agentDirs]
   )
-
-  const skillRows = useMemo(() => {
-    return visibleSkills
-      .map((skill) => ({
-        skill,
-        dirs: groupSkillDirs(skill, scope, workspace, agentDirs)
-      }))
-      .filter(({ dirs }) => !activeDirKey || dirs.some((dir) => dir.key === activeDirKey))
-      .sort((a, b) => a.skill.name.localeCompare(b.skill.name))
-  }, [visibleSkills, scope, workspace, agentDirs, activeDirKey])
 
   const subtitle = workspace
     ? `${skills.length} 项去重技能 · 分布于 ${directories.length} 个物理目录 · 最近打开 ${formatTime(workspace.lastOpenedAt)}`
@@ -128,7 +118,7 @@ export default function SkillsPage({
               <div className="list-header">
                 <span>技能 / 来源</span>
                 <span>对应 Agent</span>
-                <span>更新源</span>
+                <span>来源状态</span>
               </div>
               {skillRows.map(({ skill, dirs }) => {
                 const active = selectedName === skill.name
@@ -166,7 +156,7 @@ export default function SkillsPage({
                     </div>
 
                     <span className={`status-dot ${missing ? 'missing' : tracked ? '' : 'local'}`}>
-                      {missing ? '缺失' : tracked ? '可更新' : '未跟踪'}
+                      {missing ? '缺失' : tracked ? '支持更新' : '本地导入'}
                     </span>
                   </button>
                 )

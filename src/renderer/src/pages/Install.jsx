@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 function formatInstalls(count) {
   if (!count || count <= 0) return '0'
@@ -13,11 +13,9 @@ function cleanErrorMessage(message) {
 }
 
 export default function Install({
-  isGlobal,
-  scopeLabel,
-  scopePath,
-  workspaceAgents,
-  workspacePath,
+  initialScope,
+  workspaces,
+  onAddWorkspace,
   runJob,
   busy,
   onDone
@@ -29,6 +27,7 @@ export default function Install({
   const [previewError, setPreviewError] = useState('')
   const [checked, setChecked] = useState([])
   const [agents, setAgents] = useState([])
+  const [defaultAgents, setDefaultAgents] = useState([])
   const [selectedAgents, setSelectedAgents] = useState([])
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
@@ -36,40 +35,84 @@ export default function Install({
   const [searchError, setSearchError] = useState('')
   const [showAllAgents, setShowAllAgents] = useState(false)
 
+  const validWorkspaces = useMemo(
+    () => (workspaces || []).filter((item) => item.exists),
+    [workspaces]
+  )
+
+  // 初始默认目标：进入前若是有效工作区则选中它，否则默认全局
+  const [targetScope, setTargetScope] = useState(() => {
+    if (
+      initialScope &&
+      initialScope !== 'global' &&
+      (workspaces || []).some((ws) => ws.id === initialScope && ws.exists)
+    ) {
+      return initialScope
+    }
+    return 'global'
+  })
+
+  const targetIsGlobal = targetScope === 'global'
+  const targetWorkspace = useMemo(
+    () => (targetIsGlobal ? null : (workspaces || []).find((ws) => ws.id === targetScope) || null),
+    [targetIsGlobal, workspaces, targetScope]
+  )
+  const targetWorkspaceInvalid = !targetIsGlobal && (!targetWorkspace || !targetWorkspace.exists)
+  const targetWorkspaceAgents = useMemo(
+    () => (targetIsGlobal || !targetWorkspace ? [] : targetWorkspace.agents || []),
+    [targetIsGlobal, targetWorkspace]
+  )
+  const targetScopeLabel = targetIsGlobal ? '全局' : targetWorkspace?.name || '目标工作区'
+  const targetScopePath = targetIsGlobal
+    ? '~/.claude/skills 等'
+    : targetWorkspace?.path || '目标目录不存在'
+
   useEffect(() => {
     let alive = true
     Promise.all([window.api.listAgents(), window.api.getSettings()]).then(([list, settings]) => {
       if (!alive) return
       setAgents(list)
-      // 项目作用域优先勾选该工作区里已有目录的 Agent（同一目录只算一个）
-      const uniqueByDir = (items, keyOf) => {
-        const seen = new Set()
-        const result = []
-        for (const item of items) {
-          const key = keyOf(item)
-          if (seen.has(key)) continue
-          seen.add(key)
-          result.push(item)
-        }
-        return result
-      }
-      const projectAgents = uniqueByDir(
-        list.filter((agent) => workspaceAgents.includes(agent.displayName)),
-        (agent) => agent.projectPath || agent.id
-      )
-      // 全局作用域：默认勾选应用内检测到的所有 Agent
-      const preferred =
-        projectAgents.length > 0
-          ? projectAgents
-          : settings.defaultAgents && settings.defaultAgents.length > 0
-            ? list.filter((agent) => settings.defaultAgents.includes(agent.id))
-            : list.filter((agent) => agent.detected)
-      setSelectedAgents(preferred.map((agent) => agent.id))
+      setDefaultAgents(settings.defaultAgents || [])
     })
     return () => {
       alive = false
     }
-  }, [workspaceAgents])
+  }, [])
+
+  // 目标作用域变化时，按目标作用域刷新默认勾选的 Agent
+  useEffect(() => {
+    if (agents.length === 0) return
+    const uniqueByDir = (items, keyOf) => {
+      const seen = new Set()
+      const result = []
+      for (const item of items) {
+        const key = keyOf(item)
+        if (!key || seen.has(key)) continue
+        seen.add(key)
+        result.push(item)
+      }
+      return result
+    }
+
+    if (!targetIsGlobal && targetWorkspace && targetWorkspace.exists) {
+      // 项目作用域优先按目标工作区已有目录去重预选
+      const projectAgents = uniqueByDir(
+        agents.filter((agent) => targetWorkspaceAgents.includes(agent.displayName)),
+        (agent) => agent.projectPath || agent.id
+      )
+      if (projectAgents.length > 0) {
+        setSelectedAgents(projectAgents.map((agent) => agent.id))
+        return
+      }
+    }
+
+    // 全局作用域（或项目工作区尚无已有目录）按设置默认或本机已检测预选
+    const preferred =
+      defaultAgents.length > 0
+        ? agents.filter((agent) => defaultAgents.includes(agent.id))
+        : agents.filter((agent) => agent.detected)
+    setSelectedAgents(preferred.map((agent) => agent.id))
+  }, [agents, defaultAgents, targetIsGlobal, targetWorkspace, targetWorkspaceAgents])
 
   const loadPreview = useCallback(async (rawSource, preselect) => {
     const value = String(rawSource || '').trim()
@@ -127,30 +170,41 @@ export default function Install({
     await loadPreview(item.source, [item.skillId])
   }
 
+  const handlePickNewWorkspace = async () => {
+    if (!onAddWorkspace) return
+    const added = await onAddWorkspace()
+    if (added && added.id) setTargetScope(added.id)
+  }
+
   const install = async () => {
+    if (targetWorkspaceInvalid) return
     const result = await runJob(
       () =>
         window.api.installSkills({
           source: source.trim(),
           skills: checked,
           agents: selectedAgents,
-          scope: isGlobal ? 'global' : 'project',
-          workspacePath
+          scope: targetIsGlobal ? 'global' : 'project',
+          workspacePath: targetIsGlobal ? undefined : targetWorkspace?.path
         }),
-      { successMessage: `已安装 ${checked.length} 个技能到${isGlobal ? '全局' : scopeLabel}` }
+      {
+        successMessage: `已安装 ${checked.length} 个技能到${targetScopeLabel}`,
+        refreshScopeId: targetScope
+      }
     )
-    if (result && result.code === 0) onDone()
+    if (result && result.code === 0) onDone(targetScope)
   }
 
   const step1 = preview ? 'done' : 'now'
   const step2 = preview ? (checked.length > 0 ? 'done' : 'now') : ''
   const step3 = preview && checked.length > 0 ? 'now' : ''
-  const canInstall = Boolean(preview) && checked.length > 0 && selectedAgents.length > 0 && !busy
+  const canInstall =
+    Boolean(preview) && checked.length > 0 && selectedAgents.length > 0 && !targetWorkspaceInvalid && !busy
   const visibleAgents = showAllAgents
     ? agents
     : agents.filter(
         (agent) =>
-          agent.detected || selectedAgents.includes(agent.id) || workspaceAgents.includes(agent.displayName)
+          agent.detected || selectedAgents.includes(agent.id) || targetWorkspaceAgents.includes(agent.displayName)
       )
 
   return (
@@ -245,8 +299,8 @@ export default function Install({
                   </div>
                   <div className="inline">
                     <span className="tag">{formatInstalls(item.installs)}</span>
-                    <button className="btn primary" onClick={() => pickResult(item)}>
-                      安装
+                    <button className="btn soft" onClick={() => pickResult(item)}>
+                      预览
                     </button>
                   </div>
                 </div>
@@ -290,18 +344,45 @@ export default function Install({
             </button>
           </div>
           <span className="hint">
-            {workspaceAgents.length > 0
+            {!targetIsGlobal && targetWorkspaceAgents.length > 0
               ? '默认勾选该工作区里已有目录的 Agent'
               : '默认勾选本机已检测到的 Agent'}
           </span>
         </div>
 
         <div className="summary-block">
-          <span className="label">目标作用域</span>
-          <span className="mono">{isGlobal ? '全局' : scopeLabel}</span>
+          <div className="cp-label-row">
+            <span className="label">目标作用域</span>
+            <button className="mini-link" onClick={handlePickNewWorkspace} disabled={busy}>
+              + 选择新项目目录
+            </button>
+          </div>
+          <select
+            className="select"
+            value={targetScope}
+            onChange={(event) => setTargetScope(event.target.value)}
+            disabled={busy}
+          >
+            <option value="global">全局作用域</option>
+            {validWorkspaces.map((ws) => (
+              <option key={ws.id} value={ws.id}>
+                项目 · {ws.name}
+              </option>
+            ))}
+            {targetWorkspaceInvalid && (
+              <option value={targetScope} disabled>
+                项目 · {targetWorkspace ? `${targetWorkspace.name}（目录已失效）` : '已失效工作区'}
+              </option>
+            )}
+          </select>
           <span className="hint" style={{ wordBreak: 'break-all' }}>
-            {scopePath}
+            {targetScopePath}
           </span>
+          {targetWorkspaceInvalid && (
+            <span className="error-text" style={{ padding: 0 }}>
+              目标工作区目录不存在或已失效，请重新选择有效目录或切换为全局作用域。
+            </span>
+          )}
         </div>
 
         <div className="summary-block">
@@ -313,6 +394,7 @@ export default function Install({
           <button
             className="btn"
             onClick={() => {
+              setSource('')
               setPreview(null)
               setChecked([])
               setPreviewError('')

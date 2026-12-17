@@ -74,12 +74,21 @@ export default function App() {
     )
   }, [skills, query])
 
-  const defaultSkill = useMemo(() => {
-    const sorted = [...skills].sort((a, b) => a.name.localeCompare(b.name))
-    return sorted[0] || null
-  }, [skills])
+  const skillRows = useMemo(() => {
+    return visibleSkills
+      .map((skill) => ({
+        skill,
+        dirs: groupSkillDirs(skill, currentScopeType, activeWorkspace, agentDirs)
+      }))
+      .filter(({ dirs }) => !activeDirKey || dirs.some((dir) => dir.key === activeDirKey))
+      .sort((a, b) => a.skill.name.localeCompare(b.skill.name))
+  }, [visibleSkills, currentScopeType, activeWorkspace, agentDirs, activeDirKey])
 
-  const selectedSkill = skills.find((skill) => skill.name === selectedName) || defaultSkill
+  const selectedSkill = useMemo(() => {
+    if (skillRows.length === 0) return null
+    const matched = skillRows.find(({ skill }) => skill.name === selectedName)
+    return matched ? matched.skill : skillRows[0].skill
+  }, [skillRows, selectedName])
 
   const counts = useMemo(() => {
     const map = { global: cache.global?.length }
@@ -283,10 +292,10 @@ export default function App() {
     }
   }, [loadScope, refreshWorkspaces, showToast])
 
-  // 在右侧复制面板中临时选择新项目目录，不切换当前浏览作用域
-  const addWorkspaceForCopy = useCallback(async () => {
+  // 在右侧复制面板或安装页中临时选择新项目目录，不切换当前浏览作用域
+  const addWorkspaceForCopy = useCallback(async (title = '选择要复制到的项目目录') => {
     try {
-      const dir = await window.api.pickDirectory({ title: '选择要复制到的项目目录' })
+      const dir = await window.api.pickDirectory({ title })
       if (!dir) return null
       const { workspace, created } = await window.api.addWorkspace({ path: dir })
       await refreshWorkspaces()
@@ -479,7 +488,15 @@ export default function App() {
         </div>
         <span className="rule" />
         <div className="crumb">
-          作用域 <b>{activeWorkspace ? `项目 · ${activeWorkspace.name}` : '全局'}</b>
+          {page === 'skills' ? (
+            <>
+              作用域 <b>{activeWorkspace ? `项目 · ${activeWorkspace.name}` : '全局'}</b>
+            </>
+          ) : page === 'install' ? (
+            <b>安装技能</b>
+          ) : (
+            <b>应用设置</b>
+          )}
         </div>
 
         <div className="titlebar-right">
@@ -512,11 +529,7 @@ export default function App() {
             {settings.theme === 'dark' ? '浅色' : '深色'}
           </button>
           {page === 'skills' && (
-            <button
-              className="btn primary"
-              onClick={() => setPage('install')}
-              disabled={Boolean(activeWorkspace && !activeWorkspace.exists)}
-            >
+            <button className="btn primary" onClick={() => setPage('install')}>
               安装技能
             </button>
           )}
@@ -555,28 +568,28 @@ export default function App() {
         className={`shell ${page === 'skills' ? '' : 'wide'}`}
         style={{ '--left-w': `${leftWidth}px`, '--right-w': `${rightWidth}px` }}
       >
-        <ScopeTree
-          workspaces={workspaces}
-          activeScope={activeScope}
-          counts={counts}
-          onSelect={selectScope}
-          onAdd={addWorkspace}
-          onRemove={requestRemoveWorkspace}
-        />
-
-        <div
-          className={`resizer ${draggingSide === 'left' ? 'dragging' : ''}`}
-          onMouseDown={startResize('left')}
-          title="拖拽调整左侧宽度"
-        />
-
         {page === 'skills' ? (
           <>
+            <ScopeTree
+              workspaces={workspaces}
+              activeScope={activeScope}
+              counts={counts}
+              onSelect={selectScope}
+              onAdd={addWorkspace}
+              onRemove={requestRemoveWorkspace}
+            />
+
+            <div
+              className={`resizer ${draggingSide === 'left' ? 'dragging' : ''}`}
+              onMouseDown={startResize('left')}
+              title="拖拽调整左侧宽度"
+            />
+
             <SkillsPage
               workspace={activeWorkspace}
               scope={currentScopeType}
               skills={skills}
-              visibleSkills={visibleSkills}
+              skillRows={skillRows}
               agents={scopeAgents}
               agentDirs={agentDirs}
               activeDirKey={activeDirKey}
@@ -599,6 +612,7 @@ export default function App() {
 
             <DetailCard
               skill={selectedSkill}
+              isFilteredEmpty={skills.length > 0 && skillRows.length === 0}
               scope={currentScopeType}
               workspace={activeWorkspace}
               workspaces={workspaces}
@@ -619,14 +633,27 @@ export default function App() {
           <section className="wide-pane">
             {page === 'install' ? (
               <Install
-                isGlobal={!activeWorkspace}
-                scopeLabel={activeWorkspace ? activeWorkspace.name : '全局'}
-                scopePath={activeWorkspace?.path || '~/.claude/skills 等'}
-                workspaceAgents={activeWorkspace?.agents || []}
-                workspacePath={activeWorkspace?.path}
+                initialScope={activeScope}
+                workspaces={workspaces}
+                onAddWorkspace={() => addWorkspaceForCopy('选择要安装到的项目目录')}
                 runJob={runJob}
                 busy={busy}
-                onDone={() => setPage('skills')}
+                onDone={(installedScope) => {
+                  if (installedScope && installedScope !== activeScope) {
+                    setActiveScope(installedScope)
+                    setActiveDirKey('')
+                    setQuery('')
+                    setSelectedName('')
+                    window.api.saveSettings({ activeScope: installedScope }).catch(() => {})
+                    if (installedScope !== 'global') {
+                      window.api
+                        .touchWorkspace({ id: installedScope })
+                        .then(() => refreshWorkspaces())
+                        .catch(() => {})
+                    }
+                  }
+                  setPage('skills')
+                }}
               />
             ) : (
               <SettingsPage settings={settings} onSave={updateSettings} />

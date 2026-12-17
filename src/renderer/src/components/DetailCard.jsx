@@ -3,6 +3,7 @@ import { agentTone, groupSkillDirs, joinPath } from '../utils/directories'
 
 export default function DetailCard({
   skill,
+  isFilteredEmpty,
   scope,
   workspace,
   workspaces,
@@ -131,6 +132,18 @@ export default function DetailCard({
   }
 
   if (!skill) {
+    if (isFilteredEmpty) {
+      return (
+        <aside className="card-col">
+          <div className="dossier">
+            <div className="file-no">FILE · {workspace ? 'PROJECT' : 'GLOBAL'} · NO MATCH</div>
+            <h2>无匹配技能</h2>
+            <span className={`kind ${workspace ? 'project' : ''}`}>{workspace ? '项目技能' : '全局技能'}</span>
+            <div className="note">当前搜索词或目录筛选下没有匹配的技能，请调整关键词或切换回全部目录。</div>
+          </div>
+        </aside>
+      )
+    }
     return (
       <aside className="card-col">
         <div className="dossier">
