@@ -11,6 +11,7 @@ const api = {
   testNetwork: () => ipcRenderer.invoke('net:test'),
   checkCliUpdate: () => ipcRenderer.invoke('cli:checkUpdate'),
   cliInfo: () => ipcRenderer.invoke('cli:info'),
+  appVersion: () => ipcRenderer.invoke('app:version'),
   checkAppUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
   listAgents: () => ipcRenderer.invoke('agents:list'),
   listAgentDirs: () => ipcRenderer.invoke('agents:dirs'),

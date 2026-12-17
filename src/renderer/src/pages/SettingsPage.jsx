@@ -13,11 +13,18 @@ export default function SettingsPage({ settings, onSave }) {
   const [cli, setCli] = useState({ path: '', version: '', source: 'missing' })
   const [versionInfo, setVersionInfo] = useState(null)
   const [checkingVersion, setCheckingVersion] = useState(false)
+  const [appVersion, setAppVersion] = useState('')
+  const [appUpdateInfo, setAppUpdateInfo] = useState(null)
+  const [checkingAppUpdate, setCheckingAppUpdate] = useState(false)
 
   useEffect(() => {
     window.api
       .cliInfo()
       .then(setCli)
+      .catch(() => {})
+    window.api
+      .appVersion()
+      .then((ver) => setAppVersion(ver || ''))
       .catch(() => {})
   }, [])
 
@@ -29,6 +36,17 @@ export default function SettingsPage({ settings, onSave }) {
       setVersionInfo({ error: error.message })
     } finally {
       setCheckingVersion(false)
+    }
+  }
+
+  const checkAppUpdate = async () => {
+    setCheckingAppUpdate(true)
+    try {
+      setAppUpdateInfo(await window.api.checkAppUpdate())
+    } catch (error) {
+      setAppUpdateInfo({ error: error.message })
+    } finally {
+      setCheckingAppUpdate(false)
     }
   }
 
@@ -93,6 +111,33 @@ export default function SettingsPage({ settings, onSave }) {
         {versionInfo?.hasUpdate && (
           <span className="hint">CLI 随应用安装包一起发布，下载并安装新版应用即可完成升级。</span>
         )}
+      </div>
+
+      <div className="field">
+        <label>应用版本</label>
+        <div className="field-row">
+          <span className="mono">{appVersion ? `v${appVersion}` : '未读取到版本'}</span>
+          <button className="btn" onClick={checkAppUpdate} disabled={checkingAppUpdate}>
+            {checkingAppUpdate ? '检查中…' : '检查更新'}
+          </button>
+          {appUpdateInfo && !appUpdateInfo.error && (
+            <span
+              className={`tag ${appUpdateInfo.hasUpdate ? 'status-bad' : appUpdateInfo.latest ? 'status-ok' : ''}`}
+            >
+              {appUpdateInfo.hasUpdate
+                ? `发现新版本 v${appUpdateInfo.latest}`
+                : appUpdateInfo.latest
+                  ? '已是最新'
+                  : '无法获取最新版本'}
+            </span>
+          )}
+          {appUpdateInfo?.hasUpdate && appUpdateInfo.url && (
+            <button className="btn" onClick={() => window.api.openExternal(appUpdateInfo.url)}>
+              前往下载
+            </button>
+          )}
+        </div>
+        {appUpdateInfo?.error && <span className="hint">检查失败：{appUpdateInfo.error}</span>}
       </div>
 
       <div className="field">

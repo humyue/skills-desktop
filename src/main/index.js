@@ -153,6 +153,8 @@ function registerIpc() {
 
   ipcMain.handle('cli:info', () => getCliInfo())
 
+  ipcMain.handle('app:version', () => app.getVersion())
+
   ipcMain.handle('app:checkUpdate', () => checkAppUpdate(app.getVersion()))
 
   ipcMain.handle('search:skills', (_event, payload = {}) => searchSkills(payload))
