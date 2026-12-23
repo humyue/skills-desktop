@@ -4,7 +4,16 @@ import { getSettings, saveSettings } from './settings.js'
 import { detectProjectAgents, listAgentDirs, listAgents } from './agents.js'
 import { getCliInfo, resolveCliPath, testGitAccess } from './cli.js'
 import { checkAppUpdate, checkCliUpdate } from './versions.js'
-import { installSkills, listSkills, previewRepo, readSkill, removeSkills, updateSkills } from './skills.js'
+import {
+  detectLegacySkills,
+  installSkills,
+  listSkills,
+  migrateLegacySkills,
+  previewRepo,
+  readSkill,
+  removeSkills,
+  updateSkills
+} from './skills.js'
 import { checkHttpReachable, searchSkills } from './search.js'
 import { addWorkspace, listWorkspaces, removeWorkspace, touchWorkspace } from './workspaces.js'
 
@@ -84,6 +93,8 @@ function registerIpc() {
     })
     // 允许后续读取这些技能目录，按作用域累积，避免切换作用域后详情报“未授权”
     const agentDirs = listAgentDirs()
+    const byId = new Map(agentDirs.map((item) => [item.id, item]))
+    const byName = new Map(agentDirs.map((item) => [item.displayName, item]))
     for (const row of result.rows) {
       if (!row) continue
       if (row.path) allowedPaths.add(row.path)
@@ -91,8 +102,11 @@ function registerIpc() {
       for (const dir of row.realDirs || []) {
         if (dir?.skillPath) allowedPaths.add(dir.skillPath)
       }
-      for (const name of row.agents || []) {
-        const agent = agentDirs.find((item) => item.displayName === name)
+      const agentIds = Array.isArray(row.agentIds) ? row.agentIds : []
+      const agentNames = Array.isArray(row.agents) ? row.agents : []
+      const count = Math.max(agentIds.length, agentNames.length)
+      for (let i = 0; i < count; i += 1) {
+        const agent = (agentIds[i] && byId.get(agentIds[i])) || (agentNames[i] && byName.get(agentNames[i]))
         if (!agent) continue
         const base =
           payload.scope === 'project'
@@ -144,6 +158,23 @@ function registerIpc() {
   ipcMain.handle('skills:update', async (event, payload = {}) => {
     return updateSkills({
       ...payload,
+      cliPath: requireCliPath(),
+      onLog: logEmitter(event)
+    })
+  })
+
+  ipcMain.handle('skills:legacy', async (_event, payload = {}) => {
+    return detectLegacySkills({
+      scope: payload.scope || 'global',
+      workspacePath: payload.workspacePath,
+      cliPath: requireCliPath()
+    })
+  })
+
+  ipcMain.handle('skills:migrate', async (event, payload = {}) => {
+    return migrateLegacySkills({
+      scope: payload.scope || 'global',
+      workspacePath: payload.workspacePath,
       cliPath: requireCliPath(),
       onLog: logEmitter(event)
     })

@@ -33,6 +33,7 @@ export default function App() {
   const [activeScope, setActiveScope] = useState('global')
   const [activeDirKey, setActiveDirKey] = useState('')
   const [cache, setCache] = useState({})
+  const [legacyMap, setLegacyMap] = useState({})
   const [skippedMap, setSkippedMap] = useState({})
   const [scopeErrors, setScopeErrors] = useState({})
   const [loading, setLoading] = useState('')
@@ -102,15 +103,35 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(''), 2600)
   }, [])
 
+  const loadLegacy = useCallback(async (scopeId, workspaceOverride) => {
+    const workspace =
+      workspaceOverride || workspacesRef.current.find((item) => item.id === scopeId)
+    if (scopeId !== 'global' && (!workspace || !workspace.exists)) {
+      setLegacyMap((prev) => ({ ...prev, [scopeId]: null }))
+      return
+    }
+    try {
+      const info = await window.api.detectLegacySkills({
+        scope: scopeId === 'global' ? 'global' : 'project',
+        workspacePath: workspace?.path
+      })
+      setLegacyMap((prev) => ({ ...prev, [scopeId]: info }))
+    } catch {
+      /* 静默检测失败不干扰主列表 */
+    }
+  }, [])
+
   const loadScope = useCallback(async (scopeId, workspaceOverride) => {
     const workspace =
       workspaceOverride || workspacesRef.current.find((item) => item.id === scopeId)
     if (scopeId !== 'global' && (!workspace || !workspace.exists)) {
       setCache((prev) => ({ ...prev, [scopeId]: [] }))
+      setLegacyMap((prev) => ({ ...prev, [scopeId]: null }))
       return
     }
     setLoading(scopeId)
     setScopeErrors((prev) => ({ ...prev, [scopeId]: '' }))
+    loadLegacy(scopeId, workspace)
     try {
       const result = await window.api.listSkills({
         scope: scopeId === 'global' ? 'global' : 'project',
@@ -125,7 +146,7 @@ export default function App() {
     } finally {
       setLoading('')
     }
-  }, [])
+  }, [loadLegacy])
 
   const refreshWorkspaces = useCallback(async () => {
     const list = await window.api.listWorkspaces()
@@ -235,7 +256,8 @@ export default function App() {
             .join(' · ')
           setError(tail || `命令执行失败（退出码 ${result.code}）`)
         } else {
-          if (successMessage) showToast(successMessage)
+          const msg = typeof successMessage === 'function' ? successMessage(result) : successMessage
+          if (msg) showToast(msg)
           const targetId = refreshScopeId || activeScope
           await loadScope(targetId)
           if (refreshScopeId && refreshScopeId !== activeScope) {
@@ -267,8 +289,9 @@ export default function App() {
           .catch(() => {})
       }
       if (!cache[scopeId]) loadScope(scopeId)
+      else loadLegacy(scopeId)
     },
-    [cache, loadScope, refreshWorkspaces]
+    [cache, loadLegacy, loadScope, refreshWorkspaces]
   )
 
   const addWorkspace = useCallback(async () => {
@@ -364,10 +387,71 @@ export default function App() {
     [activeWorkspace]
   )
 
+  const requestMigrateLegacy = useCallback(() => {
+    const info = legacyMap[activeScope]
+    if (!info || !info.count) return
+    const items = info.items || []
+    const hasCopy = items.some((item) => item.kind !== 'unlink-symlink')
+    const hasUnlink = items.some((item) => item.kind === 'unlink-symlink')
+    const rows = items.map((item) => {
+      const actionTag = item.kind === 'unlink-symlink' ? '清理冗余旧链接' : '复制迁移'
+      const agentSuffix = item.agents?.length ? `（${item.agents.join('、')}）` : ''
+      return {
+        label: `[${actionTag}] ${item.name}${agentSuffix}`,
+        path: item.fromLabel || item.from
+      }
+    })
+    const title =
+      hasCopy && !hasUnlink
+        ? `迁移 ${info.count} 项旧目录技能`
+        : !hasCopy && hasUnlink
+          ? `清理 ${info.count} 项冗余旧链接`
+          : `整理 ${info.count} 项旧目录技能`
+    const warning =
+      hasCopy && !hasUnlink
+        ? `将把以上旧目录技能复制到通用目录 ${info.canonicalLabel}；原目录内容将保留不删除，验证无误后可自行清理。`
+        : !hasCopy && hasUnlink
+          ? `将仅移除以上旧目录中指向 ${info.canonicalLabel} 的冗余软链接，通用目录中的技能本体不受影响。`
+          : `将把旧目录中的实体技能复制到通用目录 ${info.canonicalLabel}（原目录保留不删除），并移除已指向通用目录的冗余旧链接。`
+    const confirmText =
+      hasCopy && !hasUnlink ? '开始迁移' : !hasCopy && hasUnlink ? '开始清理' : '开始整理'
+
+    setDialog({
+      action: 'migrateLegacy',
+      info,
+      hasCopy,
+      hasUnlink,
+      title,
+      sub: `${activeWorkspace ? `工作区 ${activeWorkspace.name}` : '全局作用域'} · 目标目录 ${info.canonicalLabel}`,
+      rows,
+      warning,
+      confirmText
+    })
+  }, [activeScope, activeWorkspace, legacyMap])
+
   const confirmDialog = useCallback(async () => {
     const current = dialog
     if (!current) return
     setDialog(null)
+    if (current.action === 'migrateLegacy') {
+      await runJob(
+        () =>
+          window.api.migrateLegacySkills({
+            scope: activeWorkspace ? 'project' : 'global',
+            workspacePath: activeWorkspace?.path
+          }),
+        {
+          successMessage: (result) => {
+            const count = Array.isArray(result?.applied) ? result.applied.length : current.info?.count || 0
+            const target = result?.canonicalLabel || current.info?.canonicalLabel || '通用目录'
+            if (!current.hasCopy && current.hasUnlink) return `已清理 ${count} 项冗余旧链接`
+            if (current.hasCopy && current.hasUnlink) return `已整理 ${count} 项旧目录技能（${target}）`
+            return `已复制迁移 ${count} 项旧目录技能到 ${target}`
+          }
+        }
+      )
+      return
+    }
     if (current.action === 'uninstallDir') {
       await runJob(
         () =>
@@ -600,6 +684,9 @@ export default function App() {
               onSelect={(skill) => setSelectedName(skill.name)}
               onInstall={() => setPage('install')}
               onRefresh={() => loadScope(activeScope)}
+              legacyInfo={legacyMap[activeScope] || null}
+              onMigrateLegacy={requestMigrateLegacy}
+              busy={busy}
               loading={loading === activeScope}
               error={scopeErrors[activeScope] || ''}
             />

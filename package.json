@@ -37,7 +37,7 @@
   "dependencies": {
     "dompurify": "^3.2.4",
     "marked": "^15.0.7",
-    "skills": "^1.11.0",
+    "skills": "^1.12.2",
     "yaml": "^2.8.3"
   },
   "devDependencies": {

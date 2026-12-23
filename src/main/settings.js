@@ -34,6 +34,9 @@ function migrate(raw) {
   if (!Array.isArray(base.workspaces)) base.workspaces = []
   // 只保留有路径的记录；盘符根目录由用户主动选择时仍然有效，不再无条件剔除
   base.workspaces = base.workspaces.filter((item) => item && item.path)
+  // 清理已在 skills CLI v1.12.2 中移除的停服 Agent
+  if (!Array.isArray(base.defaultAgents)) base.defaultAgents = []
+  base.defaultAgents = base.defaultAgents.filter((id) => id !== 'iflow-cli')
   if (typeof base.activeScope !== 'string') base.activeScope = 'global'
   return base
 }

@@ -16,6 +16,9 @@ export default function SkillsPage({
   onSelect,
   onInstall,
   onRefresh,
+  legacyInfo,
+  onMigrateLegacy,
+  busy,
   loading,
   error
 }) {
@@ -25,6 +28,38 @@ export default function SkillsPage({
     () => buildScopeDirectories(skills, scope, workspace, agentDirs),
     [skills, scope, workspace, agentDirs]
   )
+
+  const legacyBanner = useMemo(() => {
+    if (scopeMissing || !legacyInfo || !legacyInfo.count) return null
+    const items = legacyInfo.items || []
+    const hasCopy = items.some((item) => item.kind !== 'unlink-symlink')
+    const hasUnlink = items.some((item) => item.kind === 'unlink-symlink')
+    const preview = items
+      .slice(0, 2)
+      .map((item) => `${item.name}（${item.dirLabel || item.fromLabel}）`)
+      .join('、')
+    const summary = items.length > 2 ? `${preview} 等 ${items.length} 项` : preview
+
+    if (!hasCopy && hasUnlink) {
+      return {
+        title: `发现 ${legacyInfo.count} 项旧目录冗余链接`,
+        desc: `${summary} 已指向通用目录 ${legacyInfo.canonicalLabel}，建议一键清理这些冗余旧链接。`,
+        actionText: '一键清理'
+      }
+    }
+    if (hasCopy && hasUnlink) {
+      return {
+        title: `发现 ${legacyInfo.count} 项旧目录技能待整理`,
+        desc: `${summary} 位于旧目录，建议一键迁移并清理冗余旧链接至 ${legacyInfo.canonicalLabel}。`,
+        actionText: '一键迁移'
+      }
+    }
+    return {
+      title: `发现 ${legacyInfo.count} 项旧目录技能`,
+      desc: `${summary} 位于新版 CLI 已迁移的旧目录，建议一键复制到通用目录 ${legacyInfo.canonicalLabel}。`,
+      actionText: '一键迁移'
+    }
+  }, [scopeMissing, legacyInfo])
 
   const subtitle = workspace
     ? `${skills.length} 项去重技能 · 分布于 ${directories.length} 个物理目录 · 最近打开 ${formatTime(workspace.lastOpenedAt)}`
@@ -180,6 +215,16 @@ export default function SkillsPage({
           </button>
         )}
       </div>
+      {legacyBanner && (
+        <div className="notice notice-warn">
+          <b>{legacyBanner.title}</b>
+          <span>{legacyBanner.desc}</span>
+          <span className="grow" />
+          <button className="btn" onClick={onMigrateLegacy} disabled={busy}>
+            {legacyBanner.actionText}
+          </button>
+        </div>
+      )}
       {skipped > 0 && (
         <div className="hint" style={{ padding: '8px 22px 0' }}>
           另有 {skipped} 个技能目录缺少 SKILL.md 的 name / description，已被 CLI 跳过

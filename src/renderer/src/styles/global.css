@@ -480,6 +480,15 @@ button:disabled { cursor: not-allowed; }
 .notice .grow { flex: 1; }
 .notice .btn { border-color: var(--danger); color: var(--danger); padding: 6px 10px; }
 
+.notice.notice-warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.notice.notice-warn .btn {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
 /* 目录总览条 */
 .dir-strip {
   display: grid;
