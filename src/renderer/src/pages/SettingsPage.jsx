@@ -80,7 +80,7 @@ export default function SettingsPage({ settings, onSave }) {
             <span className={`tag ${test.git.ok ? 'status-ok' : 'status-bad'}`}>
               git {test.git.ok ? '可用' : '连接 GitHub 失败'}
             </span>
-            <span className={`tag ${test.cli ? '' : 'status-bad'}`}>{test.cli ? 'CLI 就绪' : 'CLI 缺失'}</span>
+            <span className={`tag ${test.cli ? 'status-ok' : 'status-bad'}`}>{test.cli ? 'CLI 就绪' : 'CLI 缺失'}</span>
           </div>
         )}
         <span className="hint">
