@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { agentTone, groupSkillDirs, joinPath } from '../utils/directories'
+import { workspaceTitle } from '../utils/workspace'
 
 export default function DetailCard({
   skill,
@@ -115,7 +116,7 @@ export default function DetailCard({
     return (
       <aside className="card-col">
         <div className="dossier">
-          <div className="file-no">FILE · PROJECT / {workspace.name.toUpperCase()}</div>
+          <div className="file-no">FILE · PROJECT / {workspaceTitle(workspace).toUpperCase()}</div>
           <h2>目录已失效</h2>
           <span className="kind project">无法读取</span>
           <div className="meta-line muted">{workspace.path}</div>
@@ -184,7 +185,7 @@ export default function DetailCard({
     <aside className="card-col">
       <div className="dossier">
         <div className="file-no">
-          FILE · {workspace ? `PROJECT / ${workspace.name.toUpperCase()}` : 'GLOBAL'} ·{' '}
+          FILE · {workspace ? `PROJECT / ${workspaceTitle(workspace).toUpperCase()}` : 'GLOBAL'} ·{' '}
           {missing ? 'MISSING' : skill.status === 'tracked' ? 'TRACKED' : 'UNTRACKED'}
         </div>
         <h2>{skill.name}</h2>
@@ -281,7 +282,7 @@ export default function DetailCard({
                 <option value="global">全局作用域</option>
                 {validWorkspaces.map((ws) => (
                   <option key={ws.id} value={ws.id}>
-                    项目 · {ws.name}
+                    项目 · {workspaceTitle(ws)}
                   </option>
                 ))}
               </select>

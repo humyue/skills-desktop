@@ -22,6 +22,7 @@ const api = {
   addWorkspace: (payload) => ipcRenderer.invoke('workspaces:add', payload),
   removeWorkspace: (payload) => ipcRenderer.invoke('workspaces:remove', payload),
   touchWorkspace: (payload) => ipcRenderer.invoke('workspaces:touch', payload),
+  renameWorkspace: (payload) => ipcRenderer.invoke('workspaces:rename', payload),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   pickDirectory: (payload) => ipcRenderer.invoke('dialog:pickDir', payload),

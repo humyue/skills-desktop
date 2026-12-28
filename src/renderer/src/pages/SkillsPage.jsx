@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { agentTone, buildScopeDirectories } from '../utils/directories'
+import { workspaceTitle } from '../utils/workspace'
 
 export default function SkillsPage({
   workspace,
@@ -18,6 +19,10 @@ export default function SkillsPage({
   onRefresh,
   legacyInfo,
   onMigrateLegacy,
+  hideLeft,
+  hideRight,
+  onToggleLeft,
+  onToggleRight,
   busy,
   loading,
   error
@@ -205,8 +210,32 @@ export default function SkillsPage({
 
   return (
     <main className="content">
+      {onToggleLeft && (
+        <button
+          type="button"
+          className={`edge-handle left ${hideLeft ? 'collapsed' : ''}`}
+          onClick={onToggleLeft}
+          title={hideLeft ? '展开左侧工作区栏' : '收起左侧工作区栏'}
+          aria-label={hideLeft ? '展开左侧工作区栏' : '收起左侧工作区栏'}
+          aria-expanded={!hideLeft}
+        >
+          <span aria-hidden="true">{hideLeft ? '›' : '‹'}</span>
+        </button>
+      )}
+      {onToggleRight && (
+        <button
+          type="button"
+          className={`edge-handle right ${hideRight ? 'collapsed' : ''}`}
+          onClick={onToggleRight}
+          title={hideRight ? '展开右侧详情栏' : '收起右侧详情栏'}
+          aria-label={hideRight ? '展开右侧详情栏' : '收起右侧详情栏'}
+          aria-expanded={!hideRight}
+        >
+          <span aria-hidden="true">{hideRight ? '‹' : '›'}</span>
+        </button>
+      )}
       <div className="main-head">
-        <h1>{workspace ? workspace.name : '全局技能'}</h1>
+        <h1 title={workspace?.path || undefined}>{workspace ? workspaceTitle(workspace) : '全局技能'}</h1>
         <span className="sub">{subtitle}</span>
         <span className="grow" />
         {activeDirKey && (

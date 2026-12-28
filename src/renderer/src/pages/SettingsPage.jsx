@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react'
+import { THEMES, normalizeTheme } from '../utils/themes'
+
+const LIGHT_THEMES = THEMES.filter((item) => item.scheme === 'light')
+const DARK_THEMES = THEMES.filter((item) => item.scheme === 'dark')
 
 const SOURCE_LABEL = {
   bundled: '内置（随安装包）',
@@ -142,19 +146,64 @@ export default function SettingsPage({ settings, onSave }) {
 
       <div className="field">
         <label>界面主题</label>
-        <div className="segmented">
-          <button
-            className={settings.theme !== 'dark' ? 'active' : ''}
-            onClick={() => onSave({ theme: 'light' })}
-          >
-            浅色
-          </button>
-          <button
-            className={settings.theme === 'dark' ? 'active' : ''}
-            onClick={() => onSave({ theme: 'dark' })}
-          >
-            深色
-          </button>
+        <div className="theme-groups">
+          {[
+            { title: '浅色主题（3 套）', items: LIGHT_THEMES },
+            { title: '暗色主题（3 套）', items: DARK_THEMES }
+          ].map((group) => {
+            const currentTheme = normalizeTheme(settings.theme)
+            return (
+              <div key={group.title} className="theme-group">
+                <div className="theme-group-title">{group.title}</div>
+                <div className="theme-grid">
+                  {group.items.map((item) => {
+                    const active = currentTheme === item.id
+                    const { canvas, sidebar, card, border, text, accent } = item.swatches
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`theme-card ${active ? 'active' : ''}`}
+                        onClick={() => onSave({ theme: item.id })}
+                        aria-pressed={active}
+                      >
+                        <div
+                          className="theme-preview"
+                          style={{ background: canvas, borderColor: border }}
+                          aria-hidden="true"
+                        >
+                          <div className="tp-side" style={{ background: sidebar, borderRightColor: border }}>
+                            <span className="tp-bar" style={{ background: accent }} />
+                            <span className="tp-line" style={{ background: text, opacity: 0.35 }} />
+                            <span className="tp-line short" style={{ background: text, opacity: 0.2 }} />
+                          </div>
+                          <div className="tp-main">
+                            <div className="tp-card" style={{ background: card, borderColor: border }}>
+                              <span className="tp-pill" style={{ background: accent }} />
+                              <span className="tp-line" style={{ background: text, opacity: 0.45 }} />
+                              <span className="tp-line short" style={{ background: text, opacity: 0.22 }} />
+                            </div>
+                            <div className="tp-dots">
+                              <span className="tp-dot" style={{ background: sidebar, borderColor: border }} />
+                              <span className="tp-dot" style={{ background: text, borderColor: border }} />
+                              <span className="tp-dot" style={{ background: accent, borderColor: accent }} />
+                            </div>
+                          </div>
+                        </div>
+                        <div className="theme-meta">
+                          <div className="theme-name-row">
+                            <span className="theme-name">{item.name}</span>
+                            {active && <span className="theme-check">✓ 当前</span>}
+                          </div>
+                          <span className="theme-desc">{item.desc}</span>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
         </div>
       </div>
     </div>

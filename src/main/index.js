@@ -15,7 +15,22 @@ import {
   updateSkills
 } from './skills.js'
 import { checkHttpReachable, searchSkills } from './search.js'
-import { addWorkspace, listWorkspaces, removeWorkspace, touchWorkspace } from './workspaces.js'
+import {
+  addWorkspace,
+  listWorkspaces,
+  removeWorkspace,
+  renameWorkspace,
+  touchWorkspace
+} from './workspaces.js'
+
+const THEME_BG = {
+  parchment: '#eae2d3',
+  moss: '#dfe7dd',
+  porcelain: '#dfe5ec',
+  everforest: '#2d353b',
+  espresso: '#24201d',
+  slate: '#1e242d'
+}
 
 let mainWindow = null
 const allowedPaths = new Set()
@@ -43,7 +58,7 @@ function createWindow() {
     height,
     minWidth: Math.min(1024, width),
     minHeight: Math.min(680, height),
-    backgroundColor: savedTheme === 'dark' ? '#2d353b' : '#f3f7f4',
+    backgroundColor: THEME_BG[savedTheme] || THEME_BG.parchment,
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -84,6 +99,9 @@ function registerIpc() {
   ipcMain.handle('workspaces:add', (_event, payload = {}) => addWorkspace(payload.path))
   ipcMain.handle('workspaces:remove', (_event, payload = {}) => removeWorkspace(payload.id))
   ipcMain.handle('workspaces:touch', (_event, payload = {}) => touchWorkspace(payload.id))
+  ipcMain.handle('workspaces:rename', (_event, payload = {}) =>
+    renameWorkspace({ id: payload.id, alias: payload.alias })
+  )
 
   ipcMain.handle('skills:list', async (_event, payload = {}) => {
     const result = await listSkills({

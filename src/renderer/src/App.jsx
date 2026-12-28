@@ -8,6 +8,8 @@ import SkillPreview from './components/SkillPreview'
 import ConfirmDialog from './components/ConfirmDialog'
 import Toast from './components/Toast'
 import { groupSkillDirs } from './utils/directories'
+import { DEFAULT_THEME, getThemeScheme, normalizeTheme } from './utils/themes'
+import { workspaceTitle } from './utils/workspace'
 
 // IPC 抛出的错误会被 Electron 包一层前缀，展示时去掉
 function cleanErrorMessage(message) {
@@ -24,9 +26,20 @@ function readStoredWidth(key, fallback, min, max) {
   return fallback
 }
 
+function readStoredBool(key, fallback = false) {
+  try {
+    const val = localStorage.getItem(key)
+    if (val === '1' || val === 'true') return true
+    if (val === '0' || val === 'false') return false
+  } catch {
+    /* ignore */
+  }
+  return fallback
+}
+
 export default function App() {
   const [page, setPage] = useState('skills')
-  const [settings, setSettings] = useState({ theme: 'light', activeScope: 'global' })
+  const [settings, setSettings] = useState({ theme: DEFAULT_THEME, activeScope: 'global' })
   const [workspaces, setWorkspaces] = useState([])
   const [agentDirs, setAgentDirs] = useState([])
   const [allAgents, setAllAgents] = useState([])
@@ -48,6 +61,8 @@ export default function App() {
 
   const [leftWidth, setLeftWidth] = useState(() => readStoredWidth('skills_left_w', 240, 180, 380))
   const [rightWidth, setRightWidth] = useState(() => readStoredWidth('skills_right_w', 348, 280, 480))
+  const [hideLeft, setHideLeft] = useState(() => readStoredBool('skills_hide_left', false))
+  const [hideRight, setHideRight] = useState(() => readStoredBool('skills_hide_right', false))
   const [draggingSide, setDraggingSide] = useState('')
 
   const workspacesRef = useRef(workspaces)
@@ -195,8 +210,34 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    document.documentElement.dataset.theme = settings.theme === 'dark' ? 'dark' : 'light'
+    const resolved = normalizeTheme(settings.theme)
+    document.documentElement.dataset.theme = resolved
+    document.documentElement.dataset.colorScheme = getThemeScheme(resolved)
   }, [settings.theme])
+
+  const toggleLeftSidebar = useCallback(() => {
+    setHideLeft((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('skills_hide_left', next ? '1' : '0')
+      } catch {
+        /* ignore */
+      }
+      return next
+    })
+  }, [])
+
+  const toggleRightSidebar = useCallback(() => {
+    setHideRight((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('skills_hide_right', next ? '1' : '0')
+      } catch {
+        /* ignore */
+      }
+      return next
+    })
+  }, [])
 
   // 左右栏拖拽调整宽度
   const startResize = useCallback(
@@ -309,7 +350,9 @@ export default function App() {
       } else {
         await loadScope(workspace.id, workspace)
       }
-      showToast(created ? `已记录工作区 ${workspace.name}` : `工作区 ${workspace.name} 已在列表里`)
+      showToast(
+        created ? `已记录工作区 ${workspaceTitle(workspace)}` : `工作区 ${workspaceTitle(workspace)} 已在列表里`
+      )
     } catch (err) {
       setError(cleanErrorMessage(err.message))
     }
@@ -322,7 +365,9 @@ export default function App() {
       if (!dir) return null
       const { workspace, created } = await window.api.addWorkspace({ path: dir })
       await refreshWorkspaces()
-      showToast(created ? `已记录工作区 ${workspace.name}` : `已选择工作区 ${workspace.name}`)
+      showToast(
+        created ? `已记录工作区 ${workspaceTitle(workspace)}` : `已选择工作区 ${workspaceTitle(workspace)}`
+      )
       return workspace
     } catch (err) {
       setError(cleanErrorMessage(err.message))
@@ -330,11 +375,30 @@ export default function App() {
     }
   }, [refreshWorkspaces, showToast])
 
+  const handleRenameWorkspace = useCallback(
+    async (workspace, rawAlias) => {
+      if (!workspace) return
+      const trimmed = String(rawAlias || '').trim()
+      const currentAlias = typeof workspace.alias === 'string' ? workspace.alias.trim() : ''
+      // 若用户输入与原文件夹名一致，视同清空自定义标题以恢复默认
+      const normalized = trimmed === workspace.name ? '' : trimmed
+      if (normalized === currentAlias) return
+      try {
+        await window.api.renameWorkspace({ id: workspace.id, alias: normalized })
+        await refreshWorkspaces()
+        showToast(normalized ? `已将工作区标题设为「${normalized}」` : `已恢复原目录名「${workspace.name}」`)
+      } catch (err) {
+        setError(cleanErrorMessage(err.message))
+      }
+    },
+    [refreshWorkspaces, showToast]
+  )
+
   const requestRemoveWorkspace = useCallback((workspace) => {
     setDialog({
       action: 'removeWorkspace',
       workspace,
-      title: `从列表移除 ${workspace.name}`,
+      title: `从列表移除 ${workspaceTitle(workspace)}`,
       sub: workspace.path,
       warning: '只移除这条记录，不会删除磁盘上的任何文件；该工作区里的技能仍然留在原目录。',
       confirmText: '移除'
@@ -353,7 +417,7 @@ export default function App() {
         action: 'uninstall',
         skill,
         title: `全部卸载 ${skill.name}`,
-        sub: `${activeWorkspace ? `工作区 ${activeWorkspace.name}` : '全局作用域'} · 共 ${rows.length} 处目录`,
+        sub: `${activeWorkspace ? `工作区 ${workspaceTitle(activeWorkspace)}` : '全局作用域'} · 共 ${rows.length} 处目录`,
         rows,
         warning: `将删除以上 ${rows.length} 处目录；${
           activeWorkspace ? '全局作用域与其他工作区' : '各工作区'
@@ -373,7 +437,7 @@ export default function App() {
         skill,
         dir,
         title: `从 ${dir.label} 移除 ${skill.name}`,
-        sub: `${activeWorkspace ? `工作区 ${activeWorkspace.name}` : '全局作用域'} · ${
+        sub: `${activeWorkspace ? `工作区 ${workspaceTitle(activeWorkspace)}` : '全局作用域'} · ${
           dir.isShared ? `共享目录（${dir.agents.join('、')}）` : dir.agents[0]
         }`,
         rows: [{ label: dir.agents.join('、'), path: dir.skillPath || dir.label }],
@@ -422,7 +486,7 @@ export default function App() {
       hasCopy,
       hasUnlink,
       title,
-      sub: `${activeWorkspace ? `工作区 ${activeWorkspace.name}` : '全局作用域'} · 目标目录 ${info.canonicalLabel}`,
+      sub: `${activeWorkspace ? `工作区 ${workspaceTitle(activeWorkspace)}` : '全局作用域'} · 目标目录 ${info.canonicalLabel}`,
       rows,
       warning,
       confirmText
@@ -515,7 +579,7 @@ export default function App() {
     async ({ skill, targetScope, targetWorkspace, agents }) => {
       if (!skill || !skill.source) return
       const isTargetGlobal = targetScope === 'global'
-      const targetLabel = isTargetGlobal ? '全局' : targetWorkspace?.name || '目标工作区'
+      const targetLabel = isTargetGlobal ? '全局' : workspaceTitle(targetWorkspace) || '目标工作区'
       await runJob(
         () =>
           window.api.installSkills({
@@ -553,15 +617,15 @@ export default function App() {
     }
   }, [])
 
-  const toggleTheme = useCallback(async () => {
-    const next = await window.api.saveSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
-    setSettings(next)
-  }, [settings.theme])
-
   const updateSettings = useCallback(async (patch) => {
     const next = await window.api.saveSettings(patch)
     setSettings(next)
   }, [])
+
+  const shellClassName =
+    page === 'skills'
+      ? `shell${hideLeft ? ' hide-left' : ''}${hideRight ? ' hide-right' : ''}`
+      : 'shell wide'
 
   return (
     <div className="app">
@@ -574,7 +638,7 @@ export default function App() {
         <div className="crumb">
           {page === 'skills' ? (
             <>
-              作用域 <b>{activeWorkspace ? `项目 · ${activeWorkspace.name}` : '全局'}</b>
+              作用域 <b>{activeWorkspace ? `项目 · ${workspaceTitle(activeWorkspace)}` : '全局'}</b>
             </>
           ) : page === 'install' ? (
             <b>安装技能</b>
@@ -607,15 +671,10 @@ export default function App() {
               <button className="btn ghost" onClick={() => setPage('settings')}>
                 设置
               </button>
+              <button className="btn primary" onClick={() => setPage('install')}>
+                安装技能
+              </button>
             </>
-          )}
-          <button className="btn ghost" onClick={toggleTheme}>
-            {settings.theme === 'dark' ? '浅色' : '深色'}
-          </button>
-          {page === 'skills' && (
-            <button className="btn primary" onClick={() => setPage('install')}>
-              安装技能
-            </button>
           )}
         </div>
       </header>
@@ -649,25 +708,30 @@ export default function App() {
       </div>
 
       <div
-        className={`shell ${page === 'skills' ? '' : 'wide'}`}
+        className={shellClassName}
         style={{ '--left-w': `${leftWidth}px`, '--right-w': `${rightWidth}px` }}
       >
         {page === 'skills' ? (
           <>
-            <ScopeTree
-              workspaces={workspaces}
-              activeScope={activeScope}
-              counts={counts}
-              onSelect={selectScope}
-              onAdd={addWorkspace}
-              onRemove={requestRemoveWorkspace}
-            />
+            {!hideLeft && (
+              <>
+                <ScopeTree
+                  workspaces={workspaces}
+                  activeScope={activeScope}
+                  counts={counts}
+                  onSelect={selectScope}
+                  onAdd={addWorkspace}
+                  onRemove={requestRemoveWorkspace}
+                  onRename={handleRenameWorkspace}
+                />
 
-            <div
-              className={`resizer ${draggingSide === 'left' ? 'dragging' : ''}`}
-              onMouseDown={startResize('left')}
-              title="拖拽调整左侧宽度"
-            />
+                <div
+                  className={`resizer ${draggingSide === 'left' ? 'dragging' : ''}`}
+                  onMouseDown={startResize('left')}
+                  title="拖拽调整左侧宽度"
+                />
+              </>
+            )}
 
             <SkillsPage
               workspace={activeWorkspace}
@@ -686,35 +750,43 @@ export default function App() {
               onRefresh={() => loadScope(activeScope)}
               legacyInfo={legacyMap[activeScope] || null}
               onMigrateLegacy={requestMigrateLegacy}
+              hideLeft={hideLeft}
+              hideRight={hideRight}
+              onToggleLeft={toggleLeftSidebar}
+              onToggleRight={toggleRightSidebar}
               busy={busy}
               loading={loading === activeScope}
               error={scopeErrors[activeScope] || ''}
             />
 
-            <div
-              className={`resizer ${draggingSide === 'right' ? 'dragging' : ''}`}
-              onMouseDown={startResize('right')}
-              title="拖拽调整右侧宽度"
-            />
+            {!hideRight && (
+              <>
+                <div
+                  className={`resizer ${draggingSide === 'right' ? 'dragging' : ''}`}
+                  onMouseDown={startResize('right')}
+                  title="拖拽调整右侧宽度"
+                />
 
-            <DetailCard
-              skill={selectedSkill}
-              isFilteredEmpty={skills.length > 0 && skillRows.length === 0}
-              scope={currentScopeType}
-              workspace={activeWorkspace}
-              workspaces={workspaces}
-              agentDirs={agentDirs}
-              allAgents={allAgents}
-              busy={busy}
-              onPreview={openPreview}
-              onUpdate={handleUpdate}
-              onUninstall={requestUninstall}
-              onUninstallDir={requestUninstallDir}
-              onOpen={(path) => path && window.api.openPath(path)}
-              onRemoveWorkspace={requestRemoveWorkspace}
-              onCopyInstall={handleCopyInstall}
-              onAddWorkspaceForCopy={addWorkspaceForCopy}
-            />
+                <DetailCard
+                  skill={selectedSkill}
+                  isFilteredEmpty={skills.length > 0 && skillRows.length === 0}
+                  scope={currentScopeType}
+                  workspace={activeWorkspace}
+                  workspaces={workspaces}
+                  agentDirs={agentDirs}
+                  allAgents={allAgents}
+                  busy={busy}
+                  onPreview={openPreview}
+                  onUpdate={handleUpdate}
+                  onUninstall={requestUninstall}
+                  onUninstallDir={requestUninstallDir}
+                  onOpen={(path) => path && window.api.openPath(path)}
+                  onRemoveWorkspace={requestRemoveWorkspace}
+                  onCopyInstall={handleCopyInstall}
+                  onAddWorkspaceForCopy={addWorkspaceForCopy}
+                />
+              </>
+            )}
           </>
         ) : (
           <section className="wide-pane">

@@ -3,10 +3,21 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createWorkspaceRecord, isDriveRoot, normalizePath } from './workspaces.js'
 
+export const VALID_THEMES = ['parchment', 'moss', 'porcelain', 'everforest', 'espresso', 'slate']
+export const DEFAULT_THEME = 'parchment'
+
+export function normalizeTheme(theme) {
+  if (theme === 'light' || theme === 'cream' || theme === 'oat') return 'parchment'
+  if (theme === 'sage') return 'moss'
+  if (theme === 'dark') return 'everforest'
+  if (typeof theme === 'string' && VALID_THEMES.includes(theme)) return theme
+  return DEFAULT_THEME
+}
+
 const DEFAULTS = {
   schemaVersion: 2,
   defaultAgents: [],
-  theme: 'light',
+  theme: DEFAULT_THEME,
   workspaces: [],
   activeScope: 'global'
 }
@@ -37,6 +48,7 @@ function migrate(raw) {
   // 清理已在 skills CLI v1.12.2 中移除的停服 Agent
   if (!Array.isArray(base.defaultAgents)) base.defaultAgents = []
   base.defaultAgents = base.defaultAgents.filter((id) => id !== 'iflow-cli')
+  base.theme = normalizeTheme(base.theme)
   if (typeof base.activeScope !== 'string') base.activeScope = 'global'
   return base
 }
@@ -53,6 +65,7 @@ export function getSettings() {
 
 export function saveSettings(patch) {
   const next = { ...getSettings(), ...patch }
+  next.theme = normalizeTheme(next.theme)
   cache = next
   const file = settingsFile()
   if (!existsSync(dirname(file))) mkdirSync(dirname(file), { recursive: true })

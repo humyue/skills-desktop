@@ -1,4 +1,5 @@
 import MarkdownView from './MarkdownView'
+import { workspaceTitle } from '../utils/workspace'
 
 export default function SkillPreview({ state, scope, workspace, onClose, onOpenDir }) {
   if (!state) return null
@@ -33,7 +34,7 @@ export default function SkillPreview({ state, scope, workspace, onClose, onOpenD
             <dt>装入</dt>
             <dd>{(skill.agents || []).join('、') || '未知'}</dd>
             <dt>作用域</dt>
-            <dd>{workspace ? `项目 · ${workspace.name}` : '全局'}</dd>
+            <dd>{workspace ? `项目 · ${workspaceTitle(workspace)}` : '全局'}</dd>
             <dt>来源</dt>
             <dd>{skill.source || '本地导入（未跟踪）'}</dd>
           </dl>

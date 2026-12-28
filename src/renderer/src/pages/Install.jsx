@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { workspaceTitle } from '../utils/workspace'
 
 function formatInstalls(count) {
   if (!count || count <= 0) return '0'
@@ -62,7 +63,7 @@ export default function Install({
     () => (targetIsGlobal || !targetWorkspace ? [] : targetWorkspace.agents || []),
     [targetIsGlobal, targetWorkspace]
   )
-  const targetScopeLabel = targetIsGlobal ? '全局' : targetWorkspace?.name || '目标工作区'
+  const targetScopeLabel = targetIsGlobal ? '全局' : workspaceTitle(targetWorkspace) || '目标工作区'
   const targetScopePath = targetIsGlobal
     ? '~/.claude/skills 等'
     : targetWorkspace?.path || '目标目录不存在'
@@ -366,12 +367,12 @@ export default function Install({
             <option value="global">全局作用域</option>
             {validWorkspaces.map((ws) => (
               <option key={ws.id} value={ws.id}>
-                项目 · {ws.name}
+                项目 · {workspaceTitle(ws)}
               </option>
             ))}
             {targetWorkspaceInvalid && (
               <option value={targetScope} disabled>
-                项目 · {targetWorkspace ? `${targetWorkspace.name}（目录已失效）` : '已失效工作区'}
+                项目 · {targetWorkspace ? `${workspaceTitle(targetWorkspace)}（目录已失效）` : '已失效工作区'}
               </option>
             )}
           </select>
