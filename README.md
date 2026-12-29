@@ -1,8 +1,10 @@
-# Skills Manager
+# Skills Desktop
 
-Skills Manager 是一个可视化桌面端 Agent 技能管理应用。
+Skills Desktop是一个可视化桌面端 Agent 技能管理应用。
 
-技术栈：Electron 38 + electron-vite 2 + React 18 + Vite 5，Markdown 渲染使用 marked + DOMPurify，技能元信息解析使用 yaml。
+![](./asserts/skills-desktop-notion-cover.png)
+
+
 
 
 ## 下载地址
@@ -11,27 +13,6 @@ Skills Manager 是一个可视化桌面端 Agent 技能管理应用。
 
 *当前只构建了 Windows 端安装包，其他平台可以通过 clone 源码构建。*
 
-
-## 运行界面
-
-### 首页（浅色 · 清新绿）
-
-<img src="./asserts/首页.png" width="800" />
-
-
-### 首页（深色 · Everforest）
-
-<img src="./asserts/深色首页.png" width="800" />
-
-
-### 技能预览
-
-<img src="./asserts/预览.png" width="800" />
-
-
-### 搜索安装技能
-
-<img src="./asserts/搜索安装技能.png" width="800" />
 
 
 ## 功能
